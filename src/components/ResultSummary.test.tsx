@@ -1,0 +1,104 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import ResultSummary from './ResultSummary.tsx';
+import { createShotRecord, summarizeRun } from '../engine/scoringEngine.ts';
+import type { RunSummary } from '../types/scoreAttack.ts';
+
+function makeSummary(): RunSummary {
+  const shots = [
+    createShotRecord(0, 0, 0, 0),
+    createShotRecord(1, 100, 50, 0),
+    createShotRecord(2, 200, 500, 0),
+  ];
+  return summarizeRun({
+    mode: 'BURST_100',
+    inputMethod: 'MOUSE_FREE',
+    shots,
+  });
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('ResultSummary', () => {
+  it('累計スコアを小数第3位で表示し、統計とSVG着弾点を表示する', () => {
+    const summary = makeSummary();
+    const { container } = render(
+      <ResultSummary
+        summary={summary}
+        isNewBest={false}
+        onRetry={vi.fn()}
+        onTitle={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByText(summary.totalScore.toFixed(3)),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('NEW BEST')).not.toBeInTheDocument();
+    // 精度 66.7% / 平均誤差 / ブルズアイ 1
+    expect(screen.getByText('66.7%')).toBeInTheDocument();
+    expect(screen.getByText(/px/)).toBeInTheDocument();
+    expect(screen.getByLabelText('着弾散らばり')).toBeInTheDocument();
+
+    const dots = container.querySelectorAll('[data-shot-index]');
+    expect(dots).toHaveLength(summary.shots.length);
+  });
+
+  it('自己ベスト更新時はNEW BESTバッジを表示する', () => {
+    render(
+      <ResultSummary
+        summary={makeSummary()}
+        isNewBest
+        onRetry={vi.fn()}
+        onTitle={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('NEW BEST')).toBeInTheDocument();
+  });
+
+  it('共有コピーがクリップボードへスコア文をコピーし完了を表示する', async () => {
+    const summary = makeSummary();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    render(
+      <ResultSummary
+        summary={summary}
+        isNewBest={false}
+        onRetry={vi.fn()}
+        onTitle={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByText('共有コピー'));
+
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(
+        `ミニガン反動制御 ${summary.totalScore.toFixed(3)}`,
+      );
+    });
+    expect(await screen.findByText('コピー済')).toBeInTheDocument();
+  });
+
+  it('リトライとタイトルのボタンを押下できる', () => {
+    const onRetry = vi.fn();
+    const onTitle = vi.fn();
+    render(
+      <ResultSummary
+        summary={makeSummary()}
+        isNewBest={false}
+        onRetry={onRetry}
+        onTitle={onTitle}
+      />,
+    );
+    fireEvent.click(screen.getByText('リトライ'));
+    fireEvent.click(screen.getByText('タイトル'));
+    expect(onRetry).toHaveBeenCalledOnce();
+    expect(onTitle).toHaveBeenCalledOnce();
+  });
+});

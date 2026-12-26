@@ -10,11 +10,18 @@ body,
 
 body {
   touch-action: none;
-  background: #0b0f14;
+  overflow: hidden;
+  width: 100%;
+  background: #020617;
   color: #e2e8f0;
   -webkit-user-select: none;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
+}
+
+button,
+input {
+  touch-action: manipulation;
 }
 
 canvas {

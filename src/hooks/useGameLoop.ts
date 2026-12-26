@@ -1,0 +1,692 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent, RefObject } from 'react';
+import { TUNING } from '../config/tuning.ts';
+import {
+  playHit as playHitSound,
+  playOverheat as playOverheatSound,
+  playShot as playShotSound,
+  playSpinUp as playSpinUpSound,
+  setMuted as setAudioMuted,
+  unlockAudio,
+} from '../engine/audioSynth.ts';
+import { sampleRecoil } from '../engine/recoilPattern.ts';
+import {
+  createShotRecord,
+  summarizeRun,
+} from '../engine/scoringEngine.ts';
+import { saveHighScore } from '../lib/highScoreStore.ts';
+import type {
+  GameMode,
+  InputMethod,
+  RunSummary,
+  ShotRecord,
+} from '../types/scoreAttack.ts';
+
+/** 着弾痕パーティクル（リングバッファで最大数まで保持） */
+export interface ImpactParticle {
+  id: number;
+  x: number;
+  y: number;
+  isBullseye: boolean;
+  bornAtSec: number;
+}
+
+/** 薬莢パーティクル（リングバッファで最大数まで保持） */
+export interface ShellParticle {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  bornAtSec: number;
+}
+
+/** ゲームループの内部可変シミュレーション状態（Canvas描画が直接参照する） */
+export interface GameSimState {
+  mode: GameMode;
+  effectiveInputMethod: InputMethod;
+  aimX: number;
+  aimY: number;
+  spinRatio: number;
+  heatRatio: number;
+  muzzleFlashRatio: number;
+  muzzleTimerSec: number;
+  recoilKickOffsetY: number;
+  triggerDown: boolean;
+  hasTriggered: boolean;
+  elapsedSec: number;
+  fireAccumulator: number;
+  overheatWarned: boolean;
+  finished: boolean;
+  lastScore: number | null;
+  totalScore: number;
+  shots: ShotRecord[];
+  impacts: ImpactParticle[];
+  shells: ShellParticle[];
+}
+
+/** HUD 用の React スナップショット */
+export interface GameSnapshot {
+  aimX: number;
+  aimY: number;
+  spinRatio: number;
+  heatRatio: number;
+  muzzleFlashRatio: number;
+  totalScore: number;
+  lastScore: number | null;
+  shotsFired: number;
+  remainingShots: number;
+  remainingSeconds: number;
+  effectiveInputMethod: InputMethod;
+  finished: boolean;
+}
+
+export interface UseGameLoopOptions {
+  mode: GameMode;
+  inputMethod: InputMethod;
+  sensitivity: number;
+  muted: boolean;
+  seed: number;
+  onFinish: (summary: RunSummary, isNewBest: boolean) => void;
+}
+
+export interface UseGameLoopReturn {
+  surfaceRef: RefObject<HTMLDivElement | null>;
+  simRef: RefObject<GameSimState>;
+  snapshot: GameSnapshot;
+  onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  onPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  onPointerCancel: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  onLostPointerCapture: (event: ReactPointerEvent<HTMLDivElement>) => void;
+}
+
+/** 薬莢の表示寿命（秒）。描画上の演出定数。 */
+const SHELL_LIFE_SECONDS = 0.85;
+/** 薬莢の重力（論理座標/s²）は的半径から導出する係数。 */
+const SHELL_GRAVITY_FACTOR = 2.4;
+/** 薬莢の初速下限（論理座標/s） */
+const SHELL_INITIAL_SPEED = 150;
+
+function roundScoreValue(value: number): number {
+  const factor = 10 ** TUNING.scoring.scoreDecimals;
+  return Math.round(value * factor) / factor;
+}
+
+function clampAim(sim: GameSimState): void {
+  const maxRadius = TUNING.target.aimClampRadius;
+  const distance = Math.hypot(sim.aimX, sim.aimY);
+  if (distance > maxRadius && distance > 0) {
+    const scale = maxRadius / distance;
+    sim.aimX *= scale;
+    sim.aimY *= scale;
+  }
+}
+
+function remainingSecondsFor(sim: GameSimState): number {
+  const duration = TUNING.firing.timeModeDurationSeconds;
+  if (!sim.hasTriggered) {
+    return duration;
+  }
+  return Math.max(0, duration - sim.elapsedSec);
+}
+
+function toSnapshot(sim: GameSimState): GameSnapshot {
+  return {
+    aimX: sim.aimX,
+    aimY: sim.aimY,
+    spinRatio: sim.spinRatio,
+    heatRatio: sim.heatRatio,
+    muzzleFlashRatio: sim.muzzleFlashRatio,
+    totalScore: sim.totalScore,
+    lastScore: sim.lastScore,
+    shotsFired: sim.shots.length,
+    remainingShots: Math.max(
+      0,
+      TUNING.firing.burstShotCount - sim.shots.length,
+    ),
+    remainingSeconds: remainingSecondsFor(sim),
+    effectiveInputMethod: sim.effectiveInputMethod,
+    finished: sim.finished,
+  };
+}
+
+function createInitialSim(options: UseGameLoopOptions): GameSimState {
+  return {
+    mode: options.mode,
+    effectiveInputMethod: options.inputMethod,
+    aimX: 0,
+    aimY: 0,
+    spinRatio: 0,
+    heatRatio: 0,
+    muzzleFlashRatio: 0,
+    muzzleTimerSec: 0,
+    recoilKickOffsetY: 0,
+    triggerDown: false,
+    hasTriggered: false,
+    elapsedSec: 0,
+    fireAccumulator: 0,
+    overheatWarned: false,
+    finished: false,
+    lastScore: null,
+    totalScore: 0,
+    shots: [],
+    impacts: [],
+    shells: [],
+  };
+}
+
+export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
+  const simRef = useRef<GameSimState | null>(null);
+  if (simRef.current === null) {
+    simRef.current = createInitialSim(options);
+  }
+
+  const [snapshot, setSnapshot] = useState<GameSnapshot>(() =>
+    toSnapshot(simRef.current as GameSimState),
+  );
+
+  const surfaceRef = useRef<HTMLDivElement | null>(null);
+  const settingsRef = useRef({
+    sensitivity: options.sensitivity,
+    inputMethod: options.inputMethod,
+    seed: options.seed,
+  });
+  settingsRef.current = {
+    sensitivity: options.sensitivity,
+    inputMethod: options.inputMethod,
+    seed: options.seed,
+  };
+  const onFinishRef = useRef(options.onFinish);
+  onFinishRef.current = options.onFinish;
+
+  const lastPosRef = useRef<{ x: number; y: number } | null>(null);
+  const activePointerIdRef = useRef<number | null>(null);
+  const particleSeqRef = useRef(0);
+  const lockRequestedRef = useRef(false);
+  const lockActiveRef = useRef(false);
+
+  // ミュート同期
+  useEffect(() => {
+    setAudioMuted(options.muted);
+  }, [options.muted]);
+
+  const syncSnapshot = useCallback(() => {
+    const sim = simRef.current;
+    if (sim) {
+      setSnapshot(toSnapshot(sim));
+    }
+  }, []);
+
+  const fallbackToFree = useCallback(() => {
+    const sim = simRef.current;
+    if (!sim || sim.finished) {
+      return;
+    }
+    if (sim.effectiveInputMethod !== 'MOUSE_FREE') {
+      sim.effectiveInputMethod = 'MOUSE_FREE';
+    }
+    lockActiveRef.current = false;
+    lastPosRef.current = null;
+    setSnapshot(toSnapshot(sim));
+  }, []);
+
+  const exitPointerLockIfHeld = useCallback(() => {
+    try {
+      const el = surfaceRef.current;
+      if (
+        el &&
+        typeof document !== 'undefined' &&
+        document.pointerLockElement === el &&
+        typeof document.exitPointerLock === 'function'
+      ) {
+        document.exitPointerLock();
+      }
+    } catch {
+      // 無視する
+    }
+  }, []);
+
+  const tryRequestPointerLock = useCallback(() => {
+    const el = surfaceRef.current;
+    if (!el || typeof el.requestPointerLock !== 'function') {
+      fallbackToFree();
+      return;
+    }
+    lockRequestedRef.current = true;
+    try {
+      const request = el.requestPointerLock as () => unknown;
+      const result: unknown = request.call(el);
+      if (result instanceof Promise) {
+        void result.catch(() => {
+          fallbackToFree();
+        });
+      }
+    } catch {
+      fallbackToFree();
+    }
+  }, [fallbackToFree]);
+
+  // Pointer Lock の拒否・解除を自動フォールバック
+  useEffect(() => {
+    if (typeof document === 'undefined') {
+      return undefined;
+    }
+    const handleChange = (): void => {
+      const el = surfaceRef.current;
+      if (el && document.pointerLockElement === el) {
+        lockActiveRef.current = true;
+        return;
+      }
+      if (lockActiveRef.current) {
+        lockActiveRef.current = false;
+        fallbackToFree();
+      }
+    };
+    const handleError = (): void => {
+      if (lockRequestedRef.current) {
+        fallbackToFree();
+      }
+    };
+    document.addEventListener('pointerlockchange', handleChange);
+    document.addEventListener('pointerlockerror', handleError);
+    return () => {
+      document.removeEventListener('pointerlockchange', handleChange);
+      document.removeEventListener('pointerlockerror', handleError);
+    };
+  }, [fallbackToFree]);
+
+  const finishRun = useCallback(() => {
+    const sim = simRef.current;
+    if (!sim || sim.finished) {
+      return;
+    }
+    sim.finished = true;
+    sim.triggerDown = false;
+    const summary = summarizeRun({
+      mode: sim.mode,
+      inputMethod: sim.effectiveInputMethod,
+      shots: sim.shots,
+      maxPossibleScore:
+        sim.mode === 'BURST_100'
+          ? TUNING.firing.burstShotCount * TUNING.scoring.maxShotScore
+          : undefined,
+    });
+    const isNewBest = saveHighScore(
+      sim.mode,
+      sim.effectiveInputMethod,
+      summary.totalScore,
+    );
+    exitPointerLockIfHeld();
+    setSnapshot(toSnapshot(sim));
+    onFinishRef.current(summary, isNewBest);
+  }, [exitPointerLockIfHeld]);
+
+  const fireOneShot = useCallback(() => {
+    const sim = simRef.current;
+    if (!sim || sim.finished) {
+      return;
+    }
+    const shotIndex = sim.shots.length;
+    const sample = sampleRecoil(
+      shotIndex,
+      sim.heatRatio,
+      settingsRef.current.seed,
+    );
+    sim.aimX += sample.kickX;
+    sim.aimY += sample.kickY;
+    clampAim(sim);
+
+    const record = createShotRecord(
+      shotIndex,
+      Math.round(sim.elapsedSec * 1000),
+      sim.aimX,
+      sim.aimY,
+      TUNING.target.targetRadius,
+    );
+    sim.shots.push(record);
+    sim.totalScore = roundScoreValue(sim.totalScore + record.score);
+    sim.lastScore = record.score;
+
+    sim.heatRatio = Math.min(
+      1,
+      sim.heatRatio + TUNING.heat.heatPerShot,
+    );
+    if (sim.heatRatio >= TUNING.heat.overheatThreshold) {
+      if (!sim.overheatWarned) {
+        sim.overheatWarned = true;
+        playOverheatSound();
+      }
+    } else {
+      sim.overheatWarned = false;
+    }
+
+    playShotSound();
+    playHitSound(record.isBullseye);
+
+    sim.muzzleTimerSec = TUNING.particles.muzzleFlashSeconds;
+    sim.muzzleFlashRatio = 1;
+    const kickCap = Math.abs(TUNING.recoil.baseLiftY) * 3;
+    sim.recoilKickOffsetY = Math.min(
+      kickCap,
+      sim.recoilKickOffsetY + Math.abs(sample.kickY),
+    );
+
+    particleSeqRef.current += 1;
+    sim.impacts.push({
+      id: particleSeqRef.current,
+      x: record.offsetX,
+      y: record.offsetY,
+      isBullseye: record.isBullseye,
+      bornAtSec: sim.elapsedSec,
+    });
+    while (sim.impacts.length > TUNING.particles.maxImpactParticles) {
+      sim.impacts.shift();
+    }
+
+    particleSeqRef.current += 1;
+    sim.shells.push({
+      id: particleSeqRef.current,
+      x: (Math.random() * 2 - 1) * TUNING.target.targetRadius * 0.05,
+      y: TUNING.target.targetRadius * 1.3,
+      vx:
+        (Math.random() * 2 - 1) * SHELL_INITIAL_SPEED * 0.6 +
+        SHELL_INITIAL_SPEED * 0.25,
+      vy: -(SHELL_INITIAL_SPEED * (0.8 + Math.random() * 0.5)),
+      bornAtSec: sim.elapsedSec,
+    });
+    while (sim.shells.length > TUNING.particles.maxShellParticles) {
+      sim.shells.shift();
+    }
+  }, []);
+
+  const stepSimulation = useCallback(
+    (rawDt: number) => {
+      const sim = simRef.current;
+      if (!sim || sim.finished) {
+        return;
+      }
+      const dt = Math.min(
+        Number.isFinite(rawDt) && rawDt > 0 ? rawDt : 0,
+        TUNING.firing.maxDtSeconds,
+      );
+      if (dt <= 0) {
+        return;
+      }
+
+      if (sim.hasTriggered) {
+        sim.elapsedSec += dt;
+      }
+
+      // 常時冷却（発射時の加熱は fireOneShot 側で加算）
+      sim.heatRatio = Math.max(
+        0,
+        sim.heatRatio - TUNING.heat.heatCoolPerSecond * dt,
+      );
+
+      if (sim.triggerDown) {
+        if (sim.spinRatio < 1) {
+          sim.spinRatio = Math.min(
+            1,
+            sim.spinRatio + dt / TUNING.firing.spinUpSeconds,
+          );
+          if (sim.spinRatio >= 1) {
+            sim.fireAccumulator = 0;
+          }
+        } else {
+          sim.fireAccumulator += dt * TUNING.firing.fireRatePerSecond;
+          while (sim.fireAccumulator >= 1) {
+            sim.fireAccumulator -= 1;
+            fireOneShot();
+            if (sim.finished) {
+              return;
+            }
+            if (
+              sim.mode === 'BURST_100' &&
+              sim.shots.length >= TUNING.firing.burstShotCount
+            ) {
+              finishRun();
+              return;
+            }
+          }
+        }
+      } else {
+        sim.spinRatio = Math.max(
+          0,
+          sim.spinRatio - dt / TUNING.firing.spinUpSeconds,
+        );
+        sim.fireAccumulator = 0;
+      }
+
+      if (sim.muzzleTimerSec > 0) {
+        sim.muzzleTimerSec -= dt;
+        sim.muzzleFlashRatio = Math.max(
+          0,
+          sim.muzzleTimerSec / TUNING.particles.muzzleFlashSeconds,
+        );
+      } else {
+        sim.muzzleFlashRatio = 0;
+      }
+
+      // 反動オフセットの減衰
+      const decay =
+        1 - (dt / TUNING.particles.muzzleFlashSeconds) * 0.4;
+      sim.recoilKickOffsetY = Math.max(
+        0,
+        sim.recoilKickOffsetY * Math.max(0, decay),
+      );
+
+      // 薬莢パーティクル更新
+      const gravity = TUNING.target.targetRadius * SHELL_GRAVITY_FACTOR;
+      if (sim.shells.length > 0) {
+        sim.shells = sim.shells.filter(
+          (shell) => sim.elapsedSec - shell.bornAtSec <= SHELL_LIFE_SECONDS,
+        );
+        for (const shell of sim.shells) {
+          shell.vy += gravity * dt;
+          shell.x += shell.vx * dt;
+          shell.y += shell.vy * dt;
+        }
+      }
+
+      if (
+        sim.mode === 'TIME_15S' &&
+        sim.hasTriggered &&
+        sim.elapsedSec >= TUNING.firing.timeModeDurationSeconds
+      ) {
+        finishRun();
+      }
+    },
+    [fireOneShot, finishRun],
+  );
+
+  // 固定上限クランプ付き RAF ループ
+  useEffect(() => {
+    let rafId = 0;
+    let lastTs: number | null = null;
+    const tick = (now: number): void => {
+      if (lastTs === null) {
+        lastTs = now;
+      }
+      const rawDt = (now - lastTs) / 1000;
+      lastTs = now;
+      stepSimulation(rawDt);
+      syncSnapshot();
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(rafId);
+      exitPointerLockIfHeld();
+    };
+  }, [stepSimulation, syncSnapshot, exitPointerLockIfHeld]);
+
+  const triggerPress = useCallback(() => {
+    const sim = simRef.current;
+    if (!sim || sim.finished) {
+      return;
+    }
+    unlockAudio();
+    if (!sim.triggerDown) {
+      sim.triggerDown = true;
+      if (!sim.hasTriggered) {
+        sim.hasTriggered = true;
+        sim.elapsedSec = 0;
+      }
+      if (sim.spinRatio < 1) {
+        playSpinUpSound(TUNING.firing.spinUpSeconds);
+      }
+    }
+    setSnapshot(toSnapshot(sim));
+  }, []);
+
+  const triggerRelease = useCallback(() => {
+    const sim = simRef.current;
+    if (!sim) {
+      return;
+    }
+    sim.triggerDown = false;
+    sim.fireAccumulator = 0;
+    setSnapshot(toSnapshot(sim));
+  }, []);
+
+  const applyAimDelta = useCallback((dx: number, dy: number, scale: number) => {
+    const sim = simRef.current;
+    if (!sim || sim.finished) {
+      return;
+    }
+    if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(scale)) {
+      return;
+    }
+    sim.aimX += dx * scale;
+    sim.aimY += dy * scale;
+    clampAim(sim);
+    setSnapshot(toSnapshot(sim));
+  }, []);
+
+  const onPointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const sim = simRef.current;
+      if (!sim || sim.finished) {
+        return;
+      }
+      lastPosRef.current = { x: event.clientX, y: event.clientY };
+      activePointerIdRef.current = event.pointerId;
+      if (event.pointerType === 'touch') {
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        } catch {
+          // キャプチャ不可でもドラッグは継続する
+        }
+      }
+      if (
+        sim.effectiveInputMethod === 'MOUSE_LOCK' &&
+        event.pointerType === 'mouse'
+      ) {
+        tryRequestPointerLock();
+      }
+      triggerPress();
+    },
+    [triggerPress, tryRequestPointerLock],
+  );
+
+  const onPointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const sim = simRef.current;
+      if (!sim || sim.finished) {
+        return;
+      }
+      const sensitivity = settingsRef.current.sensitivity;
+
+      if (sim.effectiveInputMethod === 'MOUSE_LOCK') {
+        const el = surfaceRef.current;
+        if (
+          el &&
+          typeof document !== 'undefined' &&
+          document.pointerLockElement === el
+        ) {
+          const movementX =
+            typeof event.movementX === 'number' ? event.movementX : 0;
+          const movementY =
+            typeof event.movementY === 'number' ? event.movementY : 0;
+          applyAimDelta(
+            movementX,
+            movementY,
+            sensitivity * TUNING.input.mouseScale,
+          );
+        }
+        lastPosRef.current = { x: event.clientX, y: event.clientY };
+        return;
+      }
+
+      const last = lastPosRef.current;
+      if (!last) {
+        lastPosRef.current = { x: event.clientX, y: event.clientY };
+        return;
+      }
+      const dx = event.clientX - last.x;
+      const dy = event.clientY - last.y;
+      lastPosRef.current = { x: event.clientX, y: event.clientY };
+
+      if (sim.effectiveInputMethod === 'TOUCH_DRAG') {
+        if (
+          activePointerIdRef.current !== null &&
+          activePointerIdRef.current !== event.pointerId
+        ) {
+          return;
+        }
+        applyAimDelta(dx, dy, sensitivity * TUNING.input.touchScale);
+        return;
+      }
+
+      // MOUSE_FREE: ドラッグ/移動の相対変位
+      applyAimDelta(dx, dy, sensitivity * TUNING.input.mouseScale);
+    },
+    [applyAimDelta],
+  );
+
+  const handlePointerEnd = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (
+        activePointerIdRef.current === null ||
+        activePointerIdRef.current === event.pointerId
+      ) {
+        activePointerIdRef.current = null;
+        triggerRelease();
+      }
+      if (event.pointerType === 'touch') {
+        try {
+          event.currentTarget.releasePointerCapture(event.pointerId);
+        } catch {
+          // キャプチャされていなくても無視する
+        }
+      }
+    },
+    [triggerRelease],
+  );
+
+  const onLostPointerCapture = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (
+        activePointerIdRef.current === null ||
+        activePointerIdRef.current === event.pointerId
+      ) {
+        activePointerIdRef.current = null;
+        lastPosRef.current = null;
+        triggerRelease();
+      }
+    },
+    [triggerRelease],
+  );
+
+  return {
+    surfaceRef,
+    simRef: simRef as RefObject<GameSimState>,
+    snapshot,
+    onPointerDown,
+    onPointerMove,
+    onPointerUp: handlePointerEnd,
+    onPointerCancel: handlePointerEnd,
+    onLostPointerCapture,
+  };
+}
