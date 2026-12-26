@@ -1,0 +1,106 @@
+/**
+ * 調整用定数の完全集約モジュール。
+ *
+ * プレイ感の調整は原則このファイル1箇所で行う。
+ * 論理座標・的/スコア/連射・反動/ヒート/入力感度/エフェクト/音声の
+ * すべてのゲームバランス定数を `TUNING` に集約し、
+ * コンポーネントやエンジン側に数値を散らさないこと。
+ */
+export const TUNING = {
+  /** 論理座標系と的 */
+  target: {
+    /** 的の半径（論理座標） */
+    targetRadius: 200,
+    /** ブルズアイ判定半径の比率（targetRadius に対する比） */
+    bullseyeRatio: 0.05,
+    /** 照準をクランプする最大半径（論理座標） */
+    aimClampRadius: 340,
+  },
+
+  /** スコア計算 */
+  scoring: {
+    /** 的中心を射抜いた際の最大スコア */
+    maxShotScore: 100,
+    /** 中心からの距離に対するスコア減衰の指数 */
+    scoreExponent: 1.35,
+    /** スコアの小数桁数（常にこの桁数で丸め・表示する） */
+    scoreDecimals: 3,
+  },
+
+  /** 連射・スピンアップ・モード進行 */
+  firing: {
+    /** バレルが全速回転するまでのスピンアップ時間（秒） */
+    spinUpSeconds: 0.45,
+    /** 連射速度（発/秒） */
+    fireRatePerSecond: 18,
+    /** BURST_100 モードの総発数 */
+    burstShotCount: 100,
+    /** TIME_15S モードの制限時間（秒） */
+    timeModeDurationSeconds: 15,
+    /** フレーム時間の上限クランプ（秒）。タブ復帰時などの暴走防止 */
+    maxDtSeconds: 0.05,
+  },
+
+  /** 反動パターン */
+  recoil: {
+    /** 基本リフト量。上方向 = 負のy（強リフト） */
+    baseLiftY: -7,
+    /** 左右スウェイの主成分の振幅（sin） */
+    swayAmpX: 3.5,
+    /** 左右スウェイ主成分の角周波数（sin の位相係数） */
+    swayFreqSin: 0.85,
+    /** 左右スウェイ副成分の角周波数（cos の位相係数） */
+    swayFreqCos: 0.31,
+    /** 左右スウェイ副成分の振幅（cos） */
+    swaySecondaryAmpX: 1.6,
+    /** ヒートが満タン時の反動倍率ゲイン: heatMultiplier = 1 + heat * heatRecoilGain */
+    heatRecoilGain: 0.65,
+    /** シード付きジッターの最大比率（±この比率で基本キックに乗算） */
+    jitterMaxRatio: 0.08,
+  },
+
+  /** ヒート（発熱） */
+  heat: {
+    /** 1発あたりの加熱量（0〜1スケール） */
+    heatPerShot: 0.014,
+    /** 冷却速度（1秒あたりの低下量、射撃中も常時冷却） */
+    heatCoolPerSecond: 0.1,
+    /** オーバーヒート扱いとするヒート比率の閾値 */
+    overheatThreshold: 0.85,
+  },
+
+  /** 入力・感度 */
+  input: {
+    /** 感度スライダーの最小値 */
+    sensitivityMin: 0.3,
+    /** 感度スライダーの最大値 */
+    sensitivityMax: 2.5,
+    /** 感度のデフォルト値 */
+    sensitivityDefault: 1.0,
+    /** 感度スライダーの刻み */
+    sensitivityStep: 0.1,
+    /** マウス入力の基本スケール（Pointer Lock の移動量への乗数） */
+    mouseScale: 0.9,
+    /** タッチドラッグ入力の基本スケール（移動量への乗数） */
+    touchScale: 1.4,
+  },
+
+  /** パーティクル・エフェクト */
+  particles: {
+    /** 着弾パーティクルの最大数 */
+    maxImpactParticles: 120,
+    /** 薬莢パーティクルの最大数 */
+    maxShellParticles: 120,
+    /** マズルフラッシュ表示時間（秒） */
+    muzzleFlashSeconds: 0.045,
+  },
+
+  /** 音声 */
+  audio: {
+    /** マスター音量のデフォルト値（0〜1） */
+    defaultMasterVolume: 0.35,
+  },
+} as const;
+
+/** TUNING の型。値を変更する際はこの構造を保つこと。 */
+export type Tuning = typeof TUNING;
