@@ -76,43 +76,6 @@ function drawScene(
   ctx.lineTo(width, floorStartY);
   ctx.stroke();
 
-  // 武器描画（プレースホルダーは画面全体をクリアするためオフスクリーン経由で合成）
-  const weaponBaseX = width / 2;
-  const weaponBaseY = height * 0.82 + sim.recoilKickOffsetY;
-  const barrelAngleRad =
-    Math.atan2(aimScreenY - weaponBaseY, aimScreenX - weaponBaseX) +
-    Math.PI / 2;
-  const renderState: WeaponRenderState = {
-    aimX: aimScreenX,
-    aimY: aimScreenY,
-    barrelAngleRad,
-    spinRatio: sim.spinRatio,
-    heatRatio: sim.heatRatio,
-    muzzleFlashRatio: sim.muzzleFlashRatio,
-    recoilKickOffsetY: sim.recoilKickOffsetY,
-    width,
-    height,
-  };
-
-  if (offscreen) {
-    const offCtx = offscreen.getContext('2d');
-    if (offCtx) {
-      offCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      offCtx.clearRect(0, 0, width, height);
-      renderer.render(offCtx, renderState);
-      ctx.save();
-      try {
-        ctx.drawImage(offscreen, 0, 0, width, height);
-      } finally {
-        ctx.restore();
-      }
-    } else {
-      renderer.render(ctx, renderState);
-    }
-  } else {
-    renderer.render(ctx, renderState);
-  }
-
   // 同心円ターゲット（半透明の面 + 輪）
   ctx.save();
   try {
@@ -236,6 +199,44 @@ function drawScene(
     }
   }
 
+  // 武器モデル描画（手前レイヤー。オフスクリーン経由で合成）
+  const weaponBaseX = width / 2;
+  const weaponBaseY = height * 0.82 + sim.recoilKickOffsetY;
+  const barrelAngleRad =
+    Math.atan2(aimScreenY - weaponBaseY, aimScreenX - weaponBaseX) +
+    Math.PI / 2;
+  const renderState: WeaponRenderState = {
+    aimX: aimScreenX,
+    aimY: aimScreenY,
+    barrelAngleRad,
+    spinRatio: sim.spinRatio,
+    barrelSpinRad: sim.barrelSpinRad,
+    heatRatio: sim.heatRatio,
+    muzzleFlashRatio: sim.muzzleFlashRatio,
+    recoilKickOffsetY: sim.recoilKickOffsetY,
+    width,
+    height,
+  };
+
+  if (offscreen) {
+    const offCtx = offscreen.getContext('2d');
+    if (offCtx) {
+      offCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      offCtx.clearRect(0, 0, width, height);
+      renderer.render(offCtx, renderState);
+      ctx.save();
+      try {
+        ctx.drawImage(offscreen, 0, 0, width, height);
+      } finally {
+        ctx.restore();
+      }
+    } else {
+      renderer.render(ctx, renderState);
+    }
+  } else {
+    renderer.render(ctx, renderState);
+  }
+
   // 動的照準レティクル（スピン/ヒートで拡張）
   const reticleRadius =
     Math.max(8, targetRadius * scale * 0.07) *
@@ -286,6 +287,12 @@ export default function RangeCanvas({
     [weaponRenderer],
   );
   const renderer = weaponRenderer ?? ownRenderer;
+
+  useEffect(() => {
+    return () => {
+      ownRenderer?.dispose?.();
+    };
+  }, [ownRenderer]);
 
   useEffect(() => {
     const canvas = canvasRef.current;

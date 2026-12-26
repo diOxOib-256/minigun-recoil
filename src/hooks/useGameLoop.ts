@@ -48,6 +48,7 @@ export interface GameSimState {
   aimX: number;
   aimY: number;
   spinRatio: number;
+  barrelSpinRad: number;
   heatRatio: number;
   muzzleFlashRatio: number;
   muzzleTimerSec: number;
@@ -158,6 +159,7 @@ function createInitialSim(options: UseGameLoopOptions): GameSimState {
     aimX: 0,
     aimY: 0,
     spinRatio: 0,
+    barrelSpinRad: 0,
     heatRatio: 0,
     muzzleFlashRatio: 0,
     muzzleTimerSec: 0,
@@ -423,6 +425,14 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
         0,
         sim.heatRatio - TUNING.heat.heatCoolPerSecond * dt,
       );
+
+      // バレル累積回転角（スピンアップ〜連射〜減速まで連続回転）
+      if (sim.spinRatio > 0) {
+        sim.barrelSpinRad =
+          (sim.barrelSpinRad +
+            dt * sim.spinRatio * TUNING.firing.barrelSpinRadPerSecond) %
+          (Math.PI * 200);
+      }
 
       if (sim.triggerDown) {
         if (sim.spinRatio < 1) {

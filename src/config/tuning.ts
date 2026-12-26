@@ -33,6 +33,8 @@ export const TUNING = {
     spinUpSeconds: 0.45,
     /** 連射速度（発/秒） */
     fireRatePerSecond: 18,
+    /** フル回転時のバレル角速度（rad/s） */
+    barrelSpinRadPerSecond: 26,
     /** BURST_100 モードの総発数 */
     burstShotCount: 100,
     /** TIME_15S モードの制限時間（秒） */

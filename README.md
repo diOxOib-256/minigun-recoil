@@ -1,4 +1,4 @@
-# ミニガン反動制御 (`v0.2.0`)
+# ミニガン反動制御 (`v0.3.0`)
 
 精密スコアアタックゲーム。ミニガンの反動（上方向リフト＋左右スウェイ＋ヒート増幅）を
 ドラッグ／マウス移動で打ち消しながら、的中央を狙い続けて累計スコアを競います。
@@ -46,19 +46,13 @@ npx vite preview --port 4173
 純粋エンジン（スコア計算・反動パターン・合成音）は `src/engine/` にあり、
 ゲームループ（`src/hooks/useGameLoop.ts`）はこれらを組み合わせて使います。
 
-## 武器モデルの差し替え
+## 武器モデル（Colab CLI 生成 GLB）と差し替え
 
-ミニガンの描画は `src/engine/weaponRenderer.ts` の `WeaponRenderer` インターフェース
-（`manifest` と `render(ctx, state)`）経由でのみ行われます。将来 Colab CLI 等で生成した
-スプライト／外部モデルへ差し替える手順は次のとおりです。
+既定のミニガンモデルは Google Colab CLI 上で `scripts/build_minigun_glb.py` から生成した
+軽量 glTF 2.0 バイナリ（`public/models/minigun.glb`、約 44 KB・892 ポリゴン、`body` / `barrels` の 2 ノード構成）です。
+`src/engine/glbLoader.ts` がゼロ依存でパースし、`src/engine/weaponRenderer.ts` の
+`GlbMinigunRenderer` が 6 連バレル回転・反動キックバック・ヒート発光・マズルフラッシュを描画します。
 
-1. `WeaponAssetManifest`（`id` / `label` / `kind` / `assetUrl`）に合わせてアセットを用意する。
-2. `WeaponRenderer` を実装するレンダラーを作る（`render` は `WeaponRenderState` の
-   照準・回転率・ヒート率・マズルフラッシュ率・反動オフセットを参照する）。
-3. `createWeaponRenderer(manifest)` のファクトリに `kind` ごとの分岐を追加する
-   （現在は `sprite` / `external` もプレースホルダー描画へフォールバックします）。
-4. または、差し替え用レンダラーを `RangeCanvas` の `weaponRenderer` プロップ
-   （および `App` の `weaponRenderer` プロップ）へ直接渡す。
-
-ゲーム側（ループ・スコア・入力）はレンダラー実装に依存しないため、描画差し替えで
-ゲームロジックを変更する必要はありません。
+別モデルへ差し替える場合は `WeaponRenderer` インターフェースを実装するか、
+`WeaponAssetManifest`（`assetUrl`）を差し替えて `createWeaponRenderer(manifest)` または
+`RangeCanvas` / `App` の `weaponRenderer` プロップへ渡してください。

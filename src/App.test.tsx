@@ -6,19 +6,19 @@ import {
   HIGH_SCORE_STORAGE_KEY,
 } from './lib/highScoreStore.ts';
 
-describe('App (v0.2.0)', () => {
+describe('App (v0.3.0)', () => {
   beforeEach(() => {
     clearHighScores();
   });
 
-  it('APP_VERSION は v0.2.0', () => {
-    expect(APP_VERSION).toBe('v0.2.0');
+  it('APP_VERSION は v0.3.0', () => {
+    expect(APP_VERSION).toBe('v0.3.0');
   });
 
   it('タイトルとバージョン、モード/入力方式選択肢を表示する', () => {
     render(<App />);
     expect(screen.getByText('ミニガン反動制御')).toBeInTheDocument();
-    expect(screen.getByText('v0.2.0')).toBeInTheDocument();
+    expect(screen.getByText('v0.3.0')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '100発' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '15秒' })).toBeInTheDocument();
     expect(
