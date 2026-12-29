@@ -44,7 +44,7 @@ import type {
   RunSummary,
 } from './types/scoreAttack.ts';
 
-export const APP_VERSION = 'v0.6.1';
+export const APP_VERSION = 'v0.6.2';
 
 type Phase = 'title' | 'playing' | 'result';
 
@@ -451,7 +451,7 @@ export default function App({ weaponRenderer }: AppProps) {
 
         <div className="metal-panel flex w-full max-w-sm flex-col items-center gap-3 px-3 py-3">
         <div
-          className="flex flex-wrap justify-center gap-2"
+          className="metal-inset flex w-full flex-wrap justify-center gap-2 px-2 py-2"
           role="group"
           aria-label="モード"
         >
@@ -465,7 +465,7 @@ export default function App({ weaponRenderer }: AppProps) {
               }}
               className={`rounded-md px-4 py-2 text-sm ${
                 mode === option.value
-                  ? 'metal-btn--active font-bold'
+                  ? 'metal-btn metal-btn--selected font-bold'
                   : 'metal-btn text-slate-100'
               }`}
             >
@@ -475,7 +475,7 @@ export default function App({ weaponRenderer }: AppProps) {
         </div>
 
         <div
-          className="flex flex-wrap justify-center gap-2"
+          className="metal-inset flex w-full flex-wrap justify-center gap-2 px-2 py-2"
           role="group"
           aria-label="入力方式"
         >
@@ -489,7 +489,7 @@ export default function App({ weaponRenderer }: AppProps) {
               }}
               className={`rounded-md px-4 py-2 text-sm ${
                 inputMethod === option.value
-                  ? 'metal-btn--active font-bold'
+                  ? 'metal-btn metal-btn--selected font-bold'
                   : 'metal-btn text-slate-100'
               }`}
             >
@@ -504,7 +504,7 @@ export default function App({ weaponRenderer }: AppProps) {
               <span>スマホ感度</span>
               <input
                 type="range"
-                className="w-36 accent-amber-400"
+                className="metal-slider w-36 max-w-full"
                 aria-label="スマホ感度"
                 min={TUNING.input.touchMultiplierMin}
                 max={TUNING.input.touchMultiplierMax}
@@ -523,7 +523,7 @@ export default function App({ weaponRenderer }: AppProps) {
           ) : (
             <>
               <div
-                className="flex flex-wrap items-center gap-2"
+                className="metal-inset flex w-full flex-wrap items-center justify-center gap-2 px-2 py-2"
                 role="group"
                 aria-label="PC感度方式"
               >
@@ -535,7 +535,7 @@ export default function App({ weaponRenderer }: AppProps) {
                   }}
                   className={`rounded-md px-3 py-1 text-sm ${
                     settings.pcMode === 'CM360'
-                      ? 'metal-btn--active font-bold'
+                      ? 'metal-btn metal-btn--selected font-bold'
                       : 'metal-btn text-slate-100'
                   }`}
                 >
@@ -549,7 +549,7 @@ export default function App({ weaponRenderer }: AppProps) {
                   }}
                   className={`rounded-md px-3 py-1 text-sm ${
                     settings.pcMode === 'GAME'
-                      ? 'metal-btn--active font-bold'
+                      ? 'metal-btn metal-btn--selected font-bold'
                       : 'metal-btn text-slate-100'
                   }`}
                 >
@@ -635,7 +635,7 @@ export default function App({ weaponRenderer }: AppProps) {
             <span>音量</span>
             <input
               type="range"
-              className="w-32 accent-amber-400 sm:w-36"
+              className="metal-slider w-32 max-w-full sm:w-36"
               aria-label="音量"
               min={TUNING.audio.volumeMin}
               max={TUNING.audio.volumeMax}
@@ -651,7 +651,11 @@ export default function App({ weaponRenderer }: AppProps) {
           </label>
           <button
             type="button"
-            className="metal-btn w-fit rounded-md px-3 py-1 text-sm text-slate-100"
+            className={`w-fit rounded-md px-3 py-1 text-sm ${
+              audioSettings.muted
+                ? 'metal-btn metal-btn--selected font-bold'
+                : 'metal-btn text-slate-100'
+            }`}
             aria-label={audioSettings.muted ? '音声オン' : 'ミュート'}
             aria-pressed={audioSettings.muted}
             onClick={handleToggleMute}
@@ -663,7 +667,7 @@ export default function App({ weaponRenderer }: AppProps) {
             <span>垂直FOV (°)</span>
             <input
               type="range"
-              className="w-32 accent-amber-400 sm:w-36"
+              className="metal-slider w-32 max-w-full sm:w-36"
               aria-label="垂直FOV"
               min={TUNING.camera.verticalFovMinDeg}
               max={TUNING.camera.verticalFovMaxDeg}
@@ -693,7 +697,7 @@ export default function App({ weaponRenderer }: AppProps) {
 
         <button
           type="button"
-          className="metal-btn--active rounded-md px-8 py-3 text-base font-bold"
+          className="metal-btn metal-btn--primary min-w-44 rounded-lg px-10 py-3.5 text-lg font-bold"
           onClick={handleStart}
         >
           スタート

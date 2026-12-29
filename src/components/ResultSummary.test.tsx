@@ -109,6 +109,7 @@ describe('ResultSummary', () => {
         onTitle={onTitle}
       />,
     );
+    expect(screen.getByText('リトライ')).toHaveClass('metal-btn--primary');
     fireEvent.click(screen.getByText('リトライ'));
     fireEvent.click(screen.getByText('タイトル'));
     expect(onRetry).toHaveBeenCalledOnce();

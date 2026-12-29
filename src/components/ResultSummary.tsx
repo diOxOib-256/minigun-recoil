@@ -106,7 +106,7 @@ export default function ResultSummary({
               {formatScore(summary.totalScore)}
             </p>
             {isNewBest ? (
-              <span className="rounded-md bg-amber-400 px-2 py-0.5 text-xs font-bold text-slate-950">
+              <span className="rounded-md border border-amber-200 bg-amber-400 px-2 py-0.5 text-xs font-bold text-slate-950 shadow-[0_2px_8px_rgba(245,158,11,0.5)]">
                 NEW BEST
               </span>
             ) : null}
@@ -224,7 +224,7 @@ export default function ResultSummary({
         <div className="flex flex-wrap items-center justify-center gap-2">
           <button
             type="button"
-            className="metal-btn--active rounded-md px-4 py-2 text-sm font-bold"
+            className="metal-btn metal-btn--primary rounded-md px-4 py-2 text-sm font-bold"
             onClick={onRetry}
           >
             リトライ

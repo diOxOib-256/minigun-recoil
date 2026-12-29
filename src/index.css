@@ -42,45 +42,255 @@ canvas {
     radial-gradient(120% 90% at 50% 40%, transparent 55%, rgba(0, 0, 0, 0.5) 100%);
 }
 
+:root {
+  color-scheme: dark;
+}
+
 /* --- 金属パネル／ボタン（壁パネル・防弾鋼板の質感に寄せる） --- */
 .metal-panel {
-  background: linear-gradient(165deg, rgba(32, 44, 63, 0.86), rgba(13, 20, 36, 0.9));
-  border: 1px solid rgba(148, 163, 184, 0.34);
+  background:
+    repeating-linear-gradient(90deg, rgba(226, 232, 240, 0.016) 0 2px, transparent 2px 5px),
+    linear-gradient(165deg, rgba(38, 52, 74, 0.88), rgba(13, 20, 36, 0.92));
+  border: 1px solid rgba(148, 163, 184, 0.38);
   border-radius: 12px;
   box-shadow:
-    inset 0 1px 0 rgba(226, 232, 240, 0.15),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(226, 232, 240, 0.18),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.5),
     0 14px 36px rgba(0, 0, 0, 0.5);
 }
 
 .metal-inset {
-  background: rgba(2, 6, 23, 0.55);
-  border: 1px solid rgba(148, 163, 184, 0.26);
-  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.55);
+  background: linear-gradient(180deg, rgba(2, 6, 23, 0.62), rgba(2, 6, 23, 0.48));
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 10px;
+  box-shadow:
+    inset 0 2px 10px rgba(0, 0, 0, 0.6),
+    inset 0 -1px 0 rgba(226, 232, 240, 0.06);
 }
 
+/* 通常: 少し浮いた金属ボタン */
 .metal-btn {
-  background: linear-gradient(180deg, rgba(55, 69, 92, 0.94), rgba(28, 39, 58, 0.96));
-  border: 1px solid rgba(148, 163, 184, 0.38);
+  background: linear-gradient(180deg, rgba(71, 88, 115, 0.96), rgba(30, 42, 63, 0.97));
+  border: 1px solid rgba(165, 180, 202, 0.45);
   box-shadow:
-    inset 0 1px 0 rgba(226, 232, 240, 0.18),
-    0 4px 12px rgba(0, 0, 0, 0.38);
+    inset 0 1px 0 rgba(226, 232, 240, 0.22),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.35),
+    0 4px 12px rgba(0, 0, 0, 0.42);
   color: #e2e8f0;
+  cursor: pointer;
+  transition: filter 120ms ease, box-shadow 120ms ease, transform 120ms ease;
 }
 
-.metal-btn--active {
-  background: linear-gradient(180deg, #fcd34d, #f59e0b);
-  border: 1px solid rgba(254, 243, 199, 0.75);
+.metal-btn:hover:not(:disabled) {
+  filter: brightness(1.16);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.45),
-    0 6px 18px rgba(245, 158, 11, 0.32);
-  color: #020617;
+    inset 0 1px 0 rgba(226, 232, 240, 0.28),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.35),
+    0 6px 16px rgba(0, 0, 0, 0.48);
+  transform: translateY(-1px);
 }
 
+/* 押下: 沈み込む */
+.metal-btn:active:not(:disabled) {
+  filter: brightness(0.94);
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.5),
+    inset 0 -1px 0 rgba(226, 232, 240, 0.08);
+  transform: translateY(1px);
+}
+
+.metal-btn:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
+}
+
+/* 無効 */
+.metal-btn:disabled,
+.metal-btn--selected:disabled,
+.metal-btn--primary:disabled {
+  cursor: not-allowed;
+  filter: grayscale(0.4);
+  opacity: 0.45;
+  box-shadow: inset 0 1px 0 rgba(226, 232, 240, 0.1);
+  transform: none;
+}
+
+/* 選択中: 溝に沈んだ琥珀色（スタートの明るい浮きボタンとは逆の質感で区別） */
+.metal-btn--selected,
+.metal-btn--active {
+  background: linear-gradient(180deg, #b45309, #92400e);
+  border: 1px solid rgba(252, 211, 77, 0.75);
+  box-shadow:
+    inset 0 2px 8px rgba(0, 0, 0, 0.55),
+    inset 0 -1px 0 rgba(254, 243, 199, 0.18),
+    0 0 0 1px rgba(245, 158, 11, 0.18),
+    0 2px 8px rgba(0, 0, 0, 0.4);
+  color: #fef3c7;
+}
+
+.metal-btn--selected:hover:not(:disabled),
+.metal-btn--active:hover:not(:disabled) {
+  filter: brightness(1.14);
+  transform: none;
+  box-shadow:
+    inset 0 2px 8px rgba(0, 0, 0, 0.55),
+    inset 0 -1px 0 rgba(254, 243, 199, 0.18),
+    0 0 0 1px rgba(245, 158, 11, 0.28),
+    0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+.metal-btn--selected:active:not(:disabled),
+.metal-btn--active:active:not(:disabled) {
+  filter: brightness(0.92);
+  transform: translateY(1px);
+}
+
+.metal-btn--selected:focus-visible,
+.metal-btn--active:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
+}
+
+/* 主要アクション（スタート等）: 一番明るく浮いて見える */
+.metal-btn--primary {
+  background: linear-gradient(180deg, #fde68a 0%, #fbbf24 45%, #f59e0b 100%);
+  border: 1px solid rgba(254, 243, 199, 0.9);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    inset 0 -3px 0 rgba(146, 64, 14, 0.45),
+    0 10px 26px rgba(245, 158, 11, 0.45),
+    0 3px 8px rgba(0, 0, 0, 0.45);
+  color: #451a03;
+}
+
+.metal-btn--primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    inset 0 -3px 0 rgba(146, 64, 14, 0.45),
+    0 14px 32px rgba(245, 158, 11, 0.55),
+    0 4px 10px rgba(0, 0, 0, 0.45);
+  transform: translateY(-1px);
+}
+
+.metal-btn--primary:active:not(:disabled) {
+  filter: brightness(0.96);
+  box-shadow:
+    inset 0 2px 8px rgba(120, 53, 15, 0.5),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.25),
+    0 4px 12px rgba(245, 158, 11, 0.35);
+  transform: translateY(1px);
+}
+
+.metal-btn--primary:focus-visible {
+  outline: 2px solid #fef3c7;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .metal-btn {
+    transition: none;
+  }
+  .metal-btn:hover:not(:disabled),
+  .metal-btn:active:not(:disabled),
+  .metal-btn--primary:hover:not(:disabled),
+  .metal-btn--primary:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* 数値入力・セレクト: 沈んだ溝＋フォーカス時の琥珀リング */
 .metal-input {
-  background: rgba(2, 6, 23, 0.72);
-  border: 1px solid rgba(148, 163, 184, 0.32);
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5);
+  background: linear-gradient(180deg, rgba(2, 6, 23, 0.8), rgba(15, 23, 42, 0.7));
+  border: 1px solid rgba(148, 163, 184, 0.36);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.55);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.metal-input:hover:not(:disabled) {
+  border-color: rgba(165, 180, 202, 0.6);
+}
+
+.metal-input:focus-visible {
+  outline: none;
+  border-color: #f59e0b;
+  box-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.55),
+    0 0 0 2px rgba(245, 158, 11, 0.4);
+}
+
+.metal-input:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+/* スライダー: 金属の溝＋琥珀のつまみ */
+.metal-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 24px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.metal-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, rgba(2, 6, 23, 0.85), rgba(2, 6, 23, 0.6));
+  border: 1px solid rgba(148, 163, 184, 0.38);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.65);
+}
+
+.metal-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -7px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fde68a, #f59e0b 60%, #b45309);
+  border: 1px solid rgba(254, 243, 199, 0.85);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 2px 6px rgba(0, 0, 0, 0.55);
+}
+
+.metal-slider::-moz-range-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, rgba(2, 6, 23, 0.85), rgba(2, 6, 23, 0.6));
+  border: 1px solid rgba(148, 163, 184, 0.38);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.65);
+}
+
+.metal-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fde68a, #f59e0b 60%, #b45309);
+  border: 1px solid rgba(254, 243, 199, 0.85);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 2px 6px rgba(0, 0, 0, 0.55);
+}
+
+.metal-slider:hover:not(:disabled)::-webkit-slider-thumb {
+  filter: brightness(1.12);
+}
+
+.metal-slider:active:not(:disabled)::-webkit-slider-thumb {
+  filter: brightness(0.92);
+}
+
+.metal-slider:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
+  border-radius: 9999px;
+}
+
+.metal-slider:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 
 .range-title-shadow {

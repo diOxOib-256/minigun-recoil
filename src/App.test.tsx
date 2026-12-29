@@ -16,20 +16,20 @@ import {
   SENSITIVITY_STORAGE_KEY,
 } from './lib/sensitivityStore.ts';
 
-describe('App (v0.6.1)', () => {
+describe('App (v0.6.2)', () => {
   beforeEach(() => {
     clearHighScores();
     clearSensitivitySettings();
     clearAudioSettings();
   });
 
-  it('APP_VERSION は v0.6.1', () => {
-    expect(APP_VERSION).toBe('v0.6.1');
+  it('APP_VERSION は v0.6.2', () => {
+    expect(APP_VERSION).toBe('v0.6.2');
   });
 
   it('タイトル背景は実際の訓練場Canvasを使い金属パネルに収める', () => {
     const { container } = render(<App />);
-    expect(screen.getByText('v0.6.1')).toBeInTheDocument();
+    expect(screen.getByText('v0.6.2')).toBeInTheDocument();
     // 背景プレビュー用の射撃場Canvasが1つある（HUD・レティクルは出ない）
     expect(container.querySelectorAll('canvas[aria-label="射撃場"]')).toHaveLength(1);
     expect(screen.queryByLabelText('ゲーム画面')).not.toBeInTheDocument();
@@ -39,7 +39,7 @@ describe('App (v0.6.1)', () => {
   it('タイトルとバージョン、モード/入力方式選択肢を表示する', () => {
     render(<App />);
     expect(screen.getByText('ミニガン反動制御')).toBeInTheDocument();
-    expect(screen.getByText('v0.6.1')).toBeInTheDocument();
+    expect(screen.getByText('v0.6.2')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '100発' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '15秒' })).toBeInTheDocument();
     expect(
@@ -180,8 +180,14 @@ describe('App (v0.6.1)', () => {
     const touchButton = screen.getByRole('button', { name: 'タッチ' });
 
     expect(timeButton).toHaveAttribute('aria-pressed', 'false');
+    expect(timeButton).not.toHaveClass('metal-btn--selected');
     fireEvent.click(timeButton);
     expect(timeButton).toHaveAttribute('aria-pressed', 'true');
+    expect(timeButton).toHaveClass('metal-btn--selected');
+    // スタートは選択中ボタンと見分けがつく主要ボタン（primary）として強調する
+    expect(screen.getByRole('button', { name: 'スタート' })).toHaveClass(
+      'metal-btn--primary',
+    );
 
     fireEvent.click(touchButton);
     expect(touchButton).toHaveAttribute('aria-pressed', 'true');
@@ -206,6 +212,8 @@ describe('App (v0.6.1)', () => {
     expect(screen.getByLabelText('射撃場')).toBeInTheDocument();
     expect(screen.getByText('0.000')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '戻る' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '戻る' })).toHaveClass('metal-btn');
+    expect(screen.getByRole('button', { name: 'リトライ' })).toHaveClass('metal-btn');
     expect(screen.getByLabelText('ヒート')).toBeInTheDocument();
   });
 
@@ -259,6 +267,9 @@ describe('App (v0.6.1)', () => {
     expect(screen.getByRole('button', { name: '音声オン' })).toHaveAttribute(
       'aria-pressed',
       'true',
+    );
+    expect(screen.getByRole('button', { name: '音声オン' })).toHaveClass(
+      'metal-btn--selected',
     );
   });
 

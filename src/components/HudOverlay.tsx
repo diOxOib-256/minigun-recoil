@@ -73,7 +73,7 @@ export default function HudOverlay({
       aria-label="HUD"
     >
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-        <div className="flex items-baseline gap-3">
+        <div className="metal-panel flex items-baseline gap-3 px-3 py-1.5">
           <div
             className="text-xl font-bold tabular-nums text-slate-50 sm:text-2xl"
             aria-label={`スコア ${formatScore(totalScore)}`}
@@ -103,7 +103,7 @@ export default function HudOverlay({
         <div className="pointer-events-auto flex items-center gap-2">
           <button
             type="button"
-            className="rounded-md bg-slate-800/90 px-2 py-1 text-xs text-slate-100"
+            className="metal-btn min-h-9 rounded-md px-3 py-1.5 text-xs"
             aria-label="戻る"
             onClick={onBack}
             onPointerDown={stopPropagation}
@@ -112,7 +112,7 @@ export default function HudOverlay({
           </button>
           <button
             type="button"
-            className="rounded-md bg-slate-800/90 px-2 py-1 text-xs text-slate-100"
+            className="metal-btn min-h-9 rounded-md px-3 py-1.5 text-xs"
             aria-label="リトライ"
             onClick={onRetry}
             onPointerDown={stopPropagation}
@@ -124,7 +124,7 @@ export default function HudOverlay({
 
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
         <div
-          className="h-2 w-32 overflow-hidden rounded bg-slate-800 sm:w-40"
+          className="metal-inset h-3 w-32 overflow-hidden rounded-full p-[1px] sm:w-40"
           role="progressbar"
           aria-label="ヒート"
           aria-valuenow={heatPercent}
@@ -133,25 +133,25 @@ export default function HudOverlay({
           onPointerDown={stopPropagation}
         >
           <div
-            className={`h-full ${overheat ? 'bg-red-500' : 'bg-orange-400'}`}
+            className={`h-full rounded-full ${overheat ? 'bg-red-500' : 'bg-orange-400'}`}
             style={{ width: `${heatPercent}%` }}
           />
         </div>
         {invalidated ? (
-          <span className="text-xs text-red-300" aria-label="中断のため無効。リセットで最初から">
+          <span className="metal-inset rounded-md px-2 py-0.5 text-xs text-red-300" aria-label="中断のため無効。リセットで最初から">
             中断のため無効
           </span>
         ) : shootingLocked ? (
-          <span className="text-xs text-amber-300" aria-label="Escでリトライ">
+          <span className="metal-inset rounded-md px-2 py-0.5 text-xs text-amber-300" aria-label="Escでリトライ">
             Escでリトライ
           </span>
         ) : null}
         {isTouch ? (
-          <label className="pointer-events-auto flex items-center gap-1 text-xs text-slate-300">
+          <label className="metal-inset pointer-events-auto flex items-center gap-1 rounded-md px-2 py-0.5 text-xs text-slate-200">
             <span aria-hidden="true">スマホ感度</span>
             <input
               type="range"
-              className="w-20 accent-amber-400 sm:w-24"
+              className="metal-slider w-20 max-w-full sm:w-24"
               aria-label="スマホ感度"
               min={TUNING.input.touchMultiplierMin}
               max={TUNING.input.touchMultiplierMax}
@@ -164,7 +164,7 @@ export default function HudOverlay({
           </label>
         ) : (
           <span
-            className="text-xs tabular-nums text-slate-300"
+            className="metal-inset rounded-md px-2 py-0.5 text-xs tabular-nums text-slate-200"
             aria-label={`PC感度 ${pcCm360.toFixed(1)} cm/360`}
           >
             {pcCm360.toFixed(1)} cm/360
@@ -174,7 +174,7 @@ export default function HudOverlay({
 
       {!hasTriggered && !invalidated ? (
         <div className="mt-8 flex justify-center sm:mt-12" aria-live="polite">
-          <span className="rounded-md bg-slate-950/70 px-3 py-1.5 text-sm font-bold text-amber-300">
+          <span className="metal-panel rounded-md px-3 py-1.5 text-sm font-bold text-amber-300">
             {isTouch
               ? 'タッチで発射開始'
               : inputMethod === 'MOUSE_LOCK' && !pointerLocked && !lockUnavailable
