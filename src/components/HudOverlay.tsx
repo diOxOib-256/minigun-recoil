@@ -1,19 +1,23 @@
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { TUNING } from '../config/tuning.ts';
 import { formatScore } from '../engine/scoringEngine.ts';
-import type { GameMode } from '../types/scoreAttack.ts';
+import type { GameMode, InputMethod } from '../types/scoreAttack.ts';
 
 export interface HudOverlayProps {
   mode: GameMode;
+  inputMethod: InputMethod;
   totalScore: number;
   lastScore: number | null;
   remainingShots: number;
   remainingSeconds: number;
   heatRatio: number;
   muted: boolean;
-  sensitivity: number;
+  /** 有効な PC 感度（cm/360）。PC 入力時の表示専用 */
+  pcCm360: number;
+  /** スマホ倍率。タッチ入力時のみスライダー表示 */
+  touchMultiplier: number;
   onToggleMute: () => void;
-  onSensitivityChange: (value: number) => void;
+  onTouchMultiplierChange: (value: number) => void;
   onBack: () => void;
   onRetry: () => void;
 }
@@ -24,25 +28,30 @@ function stopPropagation(event: ReactPointerEvent): void {
 
 export default function HudOverlay({
   mode,
+  inputMethod,
   totalScore,
   lastScore,
   remainingShots,
   remainingSeconds,
   heatRatio,
   muted,
-  sensitivity,
+  pcCm360,
+  touchMultiplier,
   onToggleMute,
-  onSensitivityChange,
+  onTouchMultiplierChange,
   onBack,
   onRetry,
 }: HudOverlayProps) {
   const heatPercent = Math.round(Math.min(1, Math.max(0, heatRatio)) * 100);
   const overheat = heatRatio >= TUNING.heat.overheatThreshold;
+  const isTouch = inputMethod === 'TOUCH_DRAG';
 
-  const handleSensitivity = (event: React.ChangeEvent<HTMLInputElement>): void => {
+  const handleTouchMultiplier = (
+    event: React.ChangeEvent<HTMLInputElement>,
+  ): void => {
     const value = Number.parseFloat(event.target.value);
     if (Number.isFinite(value)) {
-      onSensitivityChange(value);
+      onTouchMultiplierChange(value);
     }
   };
 
@@ -127,21 +136,30 @@ export default function HudOverlay({
             style={{ width: `${heatPercent}%` }}
           />
         </div>
-        <label className="pointer-events-auto flex items-center gap-1 text-xs text-slate-300">
-          <span aria-hidden="true">感度</span>
-          <input
-            type="range"
-            className="w-20 accent-amber-400 sm:w-24"
-            aria-label="感度"
-            min={TUNING.input.sensitivityMin}
-            max={TUNING.input.sensitivityMax}
-            step={TUNING.input.sensitivityStep}
-            value={sensitivity}
-            onChange={handleSensitivity}
-            onPointerDown={stopPropagation}
-          />
-          <span className="tabular-nums">{sensitivity.toFixed(1)}</span>
-        </label>
+        {isTouch ? (
+          <label className="pointer-events-auto flex items-center gap-1 text-xs text-slate-300">
+            <span aria-hidden="true">スマホ感度</span>
+            <input
+              type="range"
+              className="w-20 accent-amber-400 sm:w-24"
+              aria-label="スマホ感度"
+              min={TUNING.input.touchMultiplierMin}
+              max={TUNING.input.touchMultiplierMax}
+              step={TUNING.input.touchMultiplierStep}
+              value={touchMultiplier}
+              onChange={handleTouchMultiplier}
+              onPointerDown={stopPropagation}
+            />
+            <span className="tabular-nums">{touchMultiplier.toFixed(1)}</span>
+          </label>
+        ) : (
+          <span
+            className="text-xs tabular-nums text-slate-300"
+            aria-label={`PC感度 ${pcCm360.toFixed(1)} cm/360`}
+          >
+            {pcCm360.toFixed(1)} cm/360
+          </span>
+        )}
       </div>
     </div>
   );

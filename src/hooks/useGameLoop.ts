@@ -55,6 +55,8 @@ export interface GameSimState {
   yawRad: number;
   /** 視点 pitch（rad、上向き正） */
   pitchRad: number;
+  /** 垂直FOV（度）。設定変更を描画へ即時反映するため sim にも同期保持する */
+  verticalFovDeg: number;
   /** 中心光線の的平面交点から導出した論理座標（scoringEngine 互換用に同期保持） */
   aimX: number;
   aimY: number;
@@ -98,7 +100,12 @@ export interface GameSnapshot {
 export interface UseGameLoopOptions {
   mode: GameMode;
   inputMethod: InputMethod;
-  sensitivity: number;
+  /** PC 感度: マウス 1 カウントあたりの回転角（rad/count、cm/360 基準） */
+  pcRadPerCount: number;
+  /** スマホ（タッチドラッグ）倍率。PC 感度とは独立 */
+  touchMultiplier: number;
+  /** 垂直FOV（度）。RangeCanvas がリアルタイムに参照する */
+  verticalFovDeg: number;
   muted: boolean;
   seed: number;
   onFinish: (summary: RunSummary, isNewBest: boolean) => void;
@@ -175,6 +182,7 @@ function createInitialSim(options: UseGameLoopOptions): GameSimState {
     effectiveInputMethod: options.inputMethod,
     yawRad: 0,
     pitchRad: 0,
+    verticalFovDeg: options.verticalFovDeg,
     aimX: 0,
     aimY: 0,
     spinRatio: 0,
@@ -209,15 +217,23 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
 
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const settingsRef = useRef({
-    sensitivity: options.sensitivity,
+    pcRadPerCount: options.pcRadPerCount,
+    touchMultiplier: options.touchMultiplier,
+    verticalFovDeg: options.verticalFovDeg,
     inputMethod: options.inputMethod,
     seed: options.seed,
   });
   settingsRef.current = {
-    sensitivity: options.sensitivity,
+    pcRadPerCount: options.pcRadPerCount,
+    touchMultiplier: options.touchMultiplier,
+    verticalFovDeg: options.verticalFovDeg,
     inputMethod: options.inputMethod,
     seed: options.seed,
   };
+  // FOV は描画参照用に sim へも同期する（プレイ中変更も即時反映）
+  if (simRef.current) {
+    simRef.current.verticalFovDeg = options.verticalFovDeg;
+  }
   const onFinishRef = useRef(options.onFinish);
   onFinishRef.current = options.onFinish;
 
@@ -581,21 +597,30 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
     setSnapshot(toSnapshot(sim));
   }, []);
 
-  const applyAimDelta = useCallback((dx: number, dy: number, scale: number) => {
-    const sim = simRef.current;
-    if (!sim || sim.finished) {
-      return;
-    }
-    if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(scale)) {
-      return;
-    }
-    // 入力ピクセル変位を論理座標スケール経由で角度へ換算する。
-    // マウス／ドラッグを下へ動かす（dy 正）と視点は下がる（pitch 減少）。
-    sim.yawRad += dx * scale * RAD_PER_LOGICAL_UNIT;
-    sim.pitchRad -= dy * scale * RAD_PER_LOGICAL_UNIT;
-    clampAim(sim);
-    setSnapshot(toSnapshot(sim));
-  }, []);
+  const applyAimDelta = useCallback(
+    (dx: number, dy: number, radPerUnit: number) => {
+      const sim = simRef.current;
+      if (!sim || sim.finished) {
+        return;
+      }
+      if (
+        !Number.isFinite(dx) ||
+        !Number.isFinite(dy) ||
+        !Number.isFinite(radPerUnit) ||
+        radPerUnit <= 0
+      ) {
+        return;
+      }
+      // 入力変位（マウスはカウント、タッチは px）へ rad/count（PC）または
+      // rad/px（スマホ倍率換算）を直接乗じて yaw/pitch へ反映する。
+      // 下へ動かす（dy 正）と視点は下がる（pitch 減少）。
+      sim.yawRad += dx * radPerUnit;
+      sim.pitchRad -= dy * radPerUnit;
+      clampAim(sim);
+      setSnapshot(toSnapshot(sim));
+    },
+    [],
+  );
 
   const onPointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -629,7 +654,7 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
       if (!sim || sim.finished) {
         return;
       }
-      const sensitivity = settingsRef.current.sensitivity;
+      const { pcRadPerCount, touchMultiplier } = settingsRef.current;
 
       if (sim.effectiveInputMethod === 'MOUSE_LOCK') {
         const el = surfaceRef.current;
@@ -642,11 +667,8 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
             typeof event.movementX === 'number' ? event.movementX : 0;
           const movementY =
             typeof event.movementY === 'number' ? event.movementY : 0;
-          applyAimDelta(
-            movementX,
-            movementY,
-            sensitivity * TUNING.input.mouseScale,
-          );
+          // PC（cm/360 基準）の radPerCount をそのまま yaw/pitch へ反映する
+          applyAimDelta(movementX, movementY, pcRadPerCount);
         }
         lastPosRef.current = { x: event.clientX, y: event.clientY };
         return;
@@ -668,12 +690,17 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
         ) {
           return;
         }
-        applyAimDelta(dx, dy, sensitivity * TUNING.input.touchScale);
+        // スマホは PC 設定と分離した倍率スライダー値のみで換算する
+        applyAimDelta(
+          dx,
+          dy,
+          touchMultiplier * TUNING.input.touchScale * RAD_PER_LOGICAL_UNIT,
+        );
         return;
       }
 
-      // MOUSE_FREE: ドラッグ/移動の相対変位
-      applyAimDelta(dx, dy, sensitivity * TUNING.input.mouseScale);
+      // MOUSE_FREE: ドラッグ/移動の相対変位にも PC の radPerCount を適用する
+      applyAimDelta(dx, dy, pcRadPerCount);
     },
     [applyAimDelta],
   );

@@ -1,16 +1,35 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import HudOverlay from './components/HudOverlay.tsx';
 import RangeCanvas from './components/RangeCanvas.tsx';
 import ResultSummary from './components/ResultSummary.tsx';
 import { TUNING } from './config/tuning.ts';
 import { setMuted } from './engine/audioSynth.ts';
 import { formatScore } from './engine/scoringEngine.ts';
+import {
+  clampCm360,
+  clampDpi,
+  clampGameSensitivity,
+  clampTouchMultiplier,
+  clampVerticalFovDeg,
+  resolvePcSensitivity,
+  SENSITIVITY_GAME_IDS,
+  SENSITIVITY_GAME_LABELS,
+} from './engine/sensitivity.ts';
+import type {
+  SensitivityGameId,
+  SensitivityMode,
+} from './engine/sensitivity.ts';
 import type { WeaponRenderer } from './engine/weaponRenderer.ts';
 import { useGameLoop } from './hooks/useGameLoop.ts';
 import {
   getHighScoreKey,
   loadHighScores,
 } from './lib/highScoreStore.ts';
+import {
+  loadSensitivitySettings,
+  saveSensitivitySettings,
+} from './lib/sensitivityStore.ts';
+import type { SensitivitySettings } from './lib/sensitivityStore.ts';
 import type {
   GameMode,
   InputMethod,
@@ -54,11 +73,14 @@ function detectInitialInputMethod(): InputMethod {
 interface GameScreenProps {
   mode: GameMode;
   inputMethod: InputMethod;
-  sensitivity: number;
+  pcRadPerCount: number;
+  pcCm360: number;
+  touchMultiplier: number;
+  verticalFovDeg: number;
   muted: boolean;
   weaponRenderer?: WeaponRenderer;
   onToggleMute: () => void;
-  onSensitivityChange: (value: number) => void;
+  onTouchMultiplierChange: (value: number) => void;
   onBack: () => void;
   onRetry: () => void;
   onFinish: (summary: RunSummary, isNewBest: boolean) => void;
@@ -67,11 +89,14 @@ interface GameScreenProps {
 function GameScreen({
   mode,
   inputMethod,
-  sensitivity,
+  pcRadPerCount,
+  pcCm360,
+  touchMultiplier,
+  verticalFovDeg,
   muted,
   weaponRenderer,
   onToggleMute,
-  onSensitivityChange,
+  onTouchMultiplierChange,
   onBack,
   onRetry,
   onFinish,
@@ -82,7 +107,9 @@ function GameScreen({
   const game = useGameLoop({
     mode,
     inputMethod,
-    sensitivity,
+    pcRadPerCount,
+    touchMultiplier,
+    verticalFovDeg,
     muted,
     seed,
     onFinish,
@@ -105,18 +132,24 @@ function GameScreen({
         event.preventDefault();
       }}
     >
-      <RangeCanvas simRef={game.simRef} weaponRenderer={weaponRenderer} />
+      <RangeCanvas
+        simRef={game.simRef}
+        verticalFovDeg={verticalFovDeg}
+        weaponRenderer={weaponRenderer}
+      />
       <HudOverlay
         mode={mode}
+        inputMethod={inputMethod}
         totalScore={snapshot.totalScore}
         lastScore={snapshot.lastScore}
         remainingShots={snapshot.remainingShots}
         remainingSeconds={snapshot.remainingSeconds}
         heatRatio={snapshot.heatRatio}
         muted={muted}
-        sensitivity={sensitivity}
+        pcCm360={pcCm360}
+        touchMultiplier={touchMultiplier}
         onToggleMute={onToggleMute}
-        onSensitivityChange={onSensitivityChange}
+        onTouchMultiplierChange={onTouchMultiplierChange}
         onBack={onBack}
         onRetry={onRetry}
       />
@@ -128,19 +161,39 @@ export interface AppProps {
   weaponRenderer?: WeaponRenderer;
 }
 
+const numberInputClass =
+  'w-20 rounded-md bg-slate-800 px-2 py-1 text-sm tabular-nums text-slate-100';
+
 export default function App({ weaponRenderer }: AppProps) {
   const [phase, setPhase] = useState<Phase>('title');
   const [mode, setMode] = useState<GameMode>('BURST_100');
   const [inputMethod, setInputMethod] = useState<InputMethod>(() =>
     detectInitialInputMethod(),
   );
-  const [sensitivity, setSensitivity] = useState<number>(
-    TUNING.input.sensitivityDefault,
+  const [settings, setSettings] = useState<SensitivitySettings>(() =>
+    loadSensitivitySettings(),
   );
   const [muted, setMutedState] = useState(false);
   const [runId, setRunId] = useState(0);
   const [summary, setSummary] = useState<RunSummary | null>(null);
   const [isNewBest, setIsNewBest] = useState(false);
+
+  // 設定変更のたびに localStorage へ保存する（次回起動時に復元）
+  useEffect(() => {
+    saveSensitivitySettings(settings);
+  }, [settings]);
+
+  const resolvedPc = useMemo(
+    () =>
+      resolvePcSensitivity({
+        mode: settings.pcMode,
+        dpi: settings.dpi,
+        cm360: settings.cm360,
+        gameId: settings.gameId,
+        gameSensitivity: settings.gameSensitivities[settings.gameId],
+      }),
+    [settings],
+  );
 
   const bestScore =
     loadHighScores()[getHighScoreKey(mode, inputMethod)] ?? 0;
@@ -153,13 +206,54 @@ export default function App({ weaponRenderer }: AppProps) {
     });
   }, []);
 
-  const handleSensitivityChange = useCallback((value: number) => {
-    const clamped = Math.min(
-      TUNING.input.sensitivityMax,
-      Math.max(TUNING.input.sensitivityMin, value),
-    );
-    setSensitivity(clamped);
+  const updateSettings = useCallback((patch: Partial<SensitivitySettings>) => {
+    setSettings((prev) => ({ ...prev, ...patch }));
   }, []);
+
+  const handlePcModeChange = useCallback(
+    (value: SensitivityMode) => {
+      updateSettings({ pcMode: value });
+    },
+    [updateSettings],
+  );
+
+  const handleGameIdChange = useCallback(
+    (value: SensitivityGameId) => {
+      updateSettings({ gameId: value });
+    },
+    [updateSettings],
+  );
+
+  const handleGameSensitivityChange = useCallback(
+    (value: number) => {
+      if (!Number.isFinite(value)) {
+        return;
+      }
+      setSettings((prev) => ({
+        ...prev,
+        gameSensitivities: {
+          ...prev.gameSensitivities,
+          [prev.gameId]: clampGameSensitivity(
+            value,
+            prev.gameSensitivities[prev.gameId],
+          ),
+        },
+      }));
+    },
+    [],
+  );
+
+  const handleTouchMultiplierChange = useCallback((value: number) => {
+    setSettings((prev) => ({
+      ...prev,
+      touchMultiplier: clampTouchMultiplier(value),
+    }));
+  }, []);
+
+  const parseNumber = (raw: string): number | null => {
+    const value = Number.parseFloat(raw);
+    return Number.isFinite(value) ? value : null;
+  };
 
   const handleStart = useCallback(() => {
     setRunId((prev) => prev + 1);
@@ -206,11 +300,14 @@ export default function App({ weaponRenderer }: AppProps) {
         key={runId}
         mode={mode}
         inputMethod={inputMethod}
-        sensitivity={sensitivity}
+        pcRadPerCount={resolvedPc.radPerCount}
+        pcCm360={resolvedPc.cm360}
+        touchMultiplier={settings.touchMultiplier}
+        verticalFovDeg={settings.verticalFovDeg}
         muted={muted}
         weaponRenderer={weaponRenderer}
         onToggleMute={handleToggleMute}
-        onSensitivityChange={handleSensitivityChange}
+        onTouchMultiplierChange={handleTouchMultiplierChange}
         onBack={handleBackToTitle}
         onRetry={handleRetry}
         onFinish={handleFinish}
@@ -218,8 +315,11 @@ export default function App({ weaponRenderer }: AppProps) {
     );
   }
 
+  const isTouch = inputMethod === 'TOUCH_DRAG';
+  const currentGameSensitivity = settings.gameSensitivities[settings.gameId];
+
   return (
-    <main className="flex min-h-full flex-col items-center justify-center gap-4 overflow-x-hidden bg-slate-950 px-4 py-10 text-slate-100">
+    <main className="flex h-full flex-col items-center gap-3 overflow-x-hidden overflow-y-auto bg-slate-950 px-4 py-6 text-slate-100">
       <p className="text-xs tracking-widest text-amber-400">{APP_VERSION}</p>
       <h1 className="text-center text-3xl font-bold sm:text-4xl">
         ミニガン反動制御
@@ -273,22 +373,177 @@ export default function App({ weaponRenderer }: AppProps) {
         ))}
       </div>
 
-      <label className="flex items-center gap-2 text-sm text-slate-300">
-        <span>感度</span>
-        <input
-          type="range"
-          className="w-36 accent-amber-400"
-          aria-label="感度"
-          min={TUNING.input.sensitivityMin}
-          max={TUNING.input.sensitivityMax}
-          step={TUNING.input.sensitivityStep}
-          value={sensitivity}
-          onChange={(event) => {
-            handleSensitivityChange(Number.parseFloat(event.target.value));
-          }}
-        />
-        <span className="tabular-nums">{sensitivity.toFixed(1)}</span>
-      </label>
+      <section
+        aria-label="設定"
+        className="flex w-full max-w-sm flex-col gap-2 rounded-lg bg-slate-900/80 px-3 py-3"
+      >
+        {isTouch ? (
+          <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
+            <span>スマホ感度</span>
+            <input
+              type="range"
+              className="w-36 accent-amber-400"
+              aria-label="スマホ感度"
+              min={TUNING.input.touchMultiplierMin}
+              max={TUNING.input.touchMultiplierMax}
+              step={TUNING.input.touchMultiplierStep}
+              value={settings.touchMultiplier}
+              onChange={(event) => {
+                handleTouchMultiplierChange(
+                  Number.parseFloat(event.target.value),
+                );
+              }}
+            />
+            <span className="tabular-nums">
+              {settings.touchMultiplier.toFixed(1)}
+            </span>
+          </label>
+        ) : (
+          <>
+            <div
+              className="flex flex-wrap items-center gap-2"
+              role="group"
+              aria-label="PC感度方式"
+            >
+              <button
+                type="button"
+                aria-pressed={settings.pcMode === 'CM360'}
+                onClick={() => {
+                  handlePcModeChange('CM360');
+                }}
+                className={`rounded-md px-3 py-1 text-sm ${
+                  settings.pcMode === 'CM360'
+                    ? 'bg-amber-400 font-bold text-slate-950'
+                    : 'bg-slate-800 text-slate-100'
+                }`}
+              >
+                cm/360
+              </button>
+              <button
+                type="button"
+                aria-pressed={settings.pcMode === 'GAME'}
+                onClick={() => {
+                  handlePcModeChange('GAME');
+                }}
+                className={`rounded-md px-3 py-1 text-sm ${
+                  settings.pcMode === 'GAME'
+                    ? 'bg-amber-400 font-bold text-slate-950'
+                    : 'bg-slate-800 text-slate-100'
+                }`}
+              >
+                ゲーム換算
+              </button>
+            </div>
+
+            <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
+              <span>DPI</span>
+              <input
+                type="number"
+                className={numberInputClass}
+                aria-label="DPI"
+                min={TUNING.input.dpiMin}
+                max={TUNING.input.dpiMax}
+                step={50}
+                value={settings.dpi}
+                onChange={(event) => {
+                  const value = parseNumber(event.target.value);
+                  if (value !== null) {
+                    updateSettings({ dpi: clampDpi(value) });
+                  }
+                }}
+              />
+            </label>
+
+            {settings.pcMode === 'CM360' ? (
+              <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
+                <span>cm/360</span>
+                <input
+                  type="number"
+                  className={numberInputClass}
+                  aria-label="cm/360"
+                  min={TUNING.input.cm360Min}
+                  max={TUNING.input.cm360Max}
+                  step={0.5}
+                  value={settings.cm360}
+                  onChange={(event) => {
+                    const value = parseNumber(event.target.value);
+                    if (value !== null) {
+                      updateSettings({ cm360: clampCm360(value) });
+                    }
+                  }}
+                />
+                <span>cm</span>
+              </label>
+            ) : (
+              <>
+                <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
+                  <span>ゲーム</span>
+                  <select
+                    className="rounded-md bg-slate-800 px-2 py-1 text-sm text-slate-100"
+                    aria-label="ゲーム"
+                    value={settings.gameId}
+                    onChange={(event) => {
+                      handleGameIdChange(
+                        event.target.value as SensitivityGameId,
+                      );
+                    }}
+                  >
+                    {SENSITIVITY_GAME_IDS.map((gameId) => (
+                      <option key={gameId} value={gameId}>
+                        {SENSITIVITY_GAME_LABELS[gameId]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
+                  <span>ゲーム感度</span>
+                  <input
+                    type="number"
+                    className={numberInputClass}
+                    aria-label="ゲーム感度"
+                    min={TUNING.input.gameSensitivityMin}
+                    max={TUNING.input.gameSensitivityMax}
+                    step={0.01}
+                    value={currentGameSensitivity}
+                    onChange={(event) => {
+                      const value = parseNumber(event.target.value);
+                      if (value !== null) {
+                        handleGameSensitivityChange(value);
+                      }
+                    }}
+                  />
+                  <span
+                    className="tabular-nums"
+                    aria-label={`換算 ${resolvedPc.cm360.toFixed(1)} cm/360`}
+                  >
+                    ≒ {resolvedPc.cm360.toFixed(1)} cm/360
+                  </span>
+                </label>
+              </>
+            )}
+          </>
+        )}
+
+        <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
+          <span>垂直FOV (°)</span>
+          <input
+            type="range"
+            className="w-32 accent-amber-400 sm:w-36"
+            aria-label="垂直FOV"
+            min={TUNING.camera.verticalFovMinDeg}
+            max={TUNING.camera.verticalFovMaxDeg}
+            step={1}
+            value={settings.verticalFovDeg}
+            onChange={(event) => {
+              const value = parseNumber(event.target.value);
+              if (value !== null) {
+                updateSettings({ verticalFovDeg: clampVerticalFovDeg(value) });
+              }
+            }}
+          />
+          <span className="tabular-nums">{settings.verticalFovDeg}°</span>
+        </label>
+      </section>
 
       <p className="text-sm tabular-nums text-slate-300" aria-label="ベストスコア">
         ベスト {formatScore(bestScore)}

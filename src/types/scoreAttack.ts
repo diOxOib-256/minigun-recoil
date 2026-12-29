@@ -37,7 +37,12 @@ export interface RecoilSample {
 export interface RunSettings {
   mode: GameMode;
   inputMethod: InputMethod;
-  sensitivity: number;
+  /** PC 感度（rad/count、cm/360 基準） */
+  pcRadPerCount: number;
+  /** スマホ倍率（PC 感度とは独立） */
+  touchMultiplier: number;
+  /** 垂直FOV（度） */
+  verticalFovDeg: number;
   muted: boolean;
   seed: number;
 }

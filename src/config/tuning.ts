@@ -71,19 +71,25 @@ export const TUNING = {
     overheatThreshold: 0.85,
   },
 
-  /** 入力・感度 */
+  /** 入力・感度（Phase 2: PC は cm/360 基準、スマホは倍率で完全分離） */
   input: {
-    /** 感度スライダーの最小値 */
-    sensitivityMin: 0.3,
-    /** 感度スライダーの最大値 */
-    sensitivityMax: 2.5,
-    /** 感度のデフォルト値 */
-    sensitivityDefault: 1.0,
-    /** 感度スライダーの刻み */
-    sensitivityStep: 0.1,
-    /** マウス入力の基本スケール（Pointer Lock の移動量への乗数） */
-    mouseScale: 0.9,
-    /** タッチドラッグ入力の基本スケール（移動量への乗数） */
+    /** PC DPI の入力範囲・既定値 */
+    dpiMin: 100,
+    dpiMax: 16000,
+    dpiDefault: 800,
+    /** PC cm/360 の入力範囲・既定値（360° 回転に必要なマウス移動距離 cm） */
+    cm360Min: 5,
+    cm360Max: 150,
+    cm360Default: 30,
+    /** ゲーム換算時のゲーム感度の入力範囲 */
+    gameSensitivityMin: 0.01,
+    gameSensitivityMax: 20,
+    /** スマホ（タッチドラッグ）倍率スライダーの範囲・既定値・刻み（PC 設定とは独立） */
+    touchMultiplierMin: 0.3,
+    touchMultiplierMax: 2.5,
+    touchMultiplierDefault: 1.0,
+    touchMultiplierStep: 0.1,
+    /** タッチドラッグ入力の基本スケール（移動量への乗数。倍率スライダーはこれに乗算される） */
     touchScale: 1.4,
   },
 
@@ -99,8 +105,11 @@ export const TUNING = {
 
   /** 3D 射撃場・透視カメラ（Phase 1） */
   camera: {
-    /** 既定の縦視野角（度）。Phase 2 の FOV 設定はこの値を差し替える */
+    /** 既定の縦視野角（度）。Phase 2 の垂直FOV設定はこの値を範囲内で差し替える */
     verticalFovDeg: 60,
+    /** 垂直FOV設定の範囲（度） */
+    verticalFovMinDeg: 40,
+    verticalFovMaxDeg: 100,
     /** カメラから的平面までの距離（ワールド単位 = m 相当） */
     targetDistance: 4,
     /** 的のワールド半径（論理座標 targetRadius=200 に対応） */

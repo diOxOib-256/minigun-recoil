@@ -19,6 +19,8 @@ import type { GameSimState } from '../hooks/useGameLoop.ts';
 export interface RangeCanvasProps {
   /** ゲームシミュレーション状態への参照（RAF描画が毎フレーム参照する） */
   simRef: RefObject<GameSimState | null>;
+  /** 垂直FOV（度）。省略時は sim / TUNING の既定値。変更は次フレームから即時反映される */
+  verticalFovDeg?: number;
   /** 武器描画の差し替え口。省略時はプレースホルダーレンダラー。 */
   weaponRenderer?: WeaponRenderer;
 }
@@ -78,6 +80,7 @@ function drawScene(
   sim: GameSimState,
   renderer: WeaponRenderer,
   size: CanvasSize,
+  verticalFovDeg?: number,
 ): void {
   const { cssWidth: width, cssHeight: height, dpr } = size;
   if (width <= 0 || height <= 0) {
@@ -89,7 +92,9 @@ function drawScene(
   const camera = createCamera3D({
     yawRad,
     pitchRad,
-    verticalFovDeg: TUNING.camera.verticalFovDeg,
+    // 優先順位: プロップ（設定UI）> sim 同期値 > TUNING 既定値
+    verticalFovDeg:
+      verticalFovDeg ?? sim.verticalFovDeg ?? TUNING.camera.verticalFovDeg,
   });
   const viewport = { width, height };
   const focal = focalLengthPx(camera, viewport);
@@ -626,8 +631,11 @@ function drawScene(
  */
 export default function RangeCanvas({
   simRef,
+  verticalFovDeg,
   weaponRenderer,
 }: RangeCanvasProps) {
+  const verticalFovRef = useRef<number | undefined>(verticalFovDeg);
+  verticalFovRef.current = verticalFovDeg;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const offscreenRef = useRef<HTMLCanvasElement | null>(null);
   const sizeRef = useRef<CanvasSize>({ cssWidth: 0, cssHeight: 0, dpr: 1 });
@@ -718,11 +726,18 @@ export default function RangeCanvas({
       }
       const { dpr } = sizeRef.current;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawScene(ctx, offscreenRef.current, sim, renderer, {
-        cssWidth,
-        cssHeight,
-        dpr,
-      });
+      drawScene(
+        ctx,
+        offscreenRef.current,
+        sim,
+        renderer,
+        {
+          cssWidth,
+          cssHeight,
+          dpr,
+        },
+        verticalFovRef.current,
+      );
     };
     rafId = requestAnimationFrame(draw);
 

@@ -46,6 +46,29 @@ npx vite preview --port 4173
 純粋エンジン（スコア計算・反動パターン・合成音）は `src/engine/` にあり、
 ゲームループ（`src/hooks/useGameLoop.ts`）はこれらを組み合わせて使います。
 
+## 感度・FOV 設定（Phase 2）
+
+- PC 感度は `cm/360`（360° 回転に必要なマウス移動距離 cm）を基準にします
+  （純粋ロジック: `src/engine/sensitivity.ts`）。
+  `DPI`（既定 `800`、`100〜16000`）と `cm/360`（既定 `30 cm`、`5〜150 cm`）から
+  マウス 1 カウントあたりの回転角を求めます:
+  `radPerCount = (2 * Math.PI * 2.54) / (cm360 * dpi)`。
+  `MOUSE_LOCK` / `MOUSE_FREE` の視点移動（`yawRad` / `pitchRad`）へそのまま反映されます。
+- 入力方法は 2 通りです:
+  - (a) `cm/360` 直接入力 (+ DPI)
+  - (b) ゲーム名＋感度値から換算 (+ DPI)。対応ゲームの yaw（感度 1.0 時の deg/count）は
+    `VALORANT: 0.07` / `Apex Legends: 0.022` / `CS2: 0.022` / `Overwatch: 0.0066`。
+    換算式は `cm360 = (360 / (gameSensitivity * yaw * dpi)) * 2.54` です
+    （出典・式は `src/engine/sensitivity.ts` のコメントにも明記）。
+- 垂直FOV は設定可能（`40°〜100°`、既定 `60°`。ラベルは「垂直FOV (°)」と明示）で、
+  `camera3d.ts` / `RangeCanvas.tsx` の `verticalFovDeg` へ即時反映されます。
+- スマホ（タッチドラッグ）感度は PC 設定とは完全に分離した倍率スライダー
+  （`0.3〜2.5`、既定 `1.0`）で管理します。タイトル / HUD ともに入力方式に応じて
+  PC 設定かスマホ倍率かを表示し、混同しないようにしています。
+- 設定は `src/lib/sensitivityStore.ts` が localStorage
+  （キー `minigun-recoil:sensitivity-settings`）へ保存し、次回起動時に復元します
+  （破損 JSON 時は既定値へフォールバック）。
+
 ## 武器モデル（Colab CLI 生成 GLB）と差し替え
 
 既定のミニガンモデルは Google Colab CLI 上で `scripts/build_minigun_glb.py` から生成した
