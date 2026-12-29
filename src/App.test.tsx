@@ -16,21 +16,21 @@ import {
   SENSITIVITY_STORAGE_KEY,
 } from './lib/sensitivityStore.ts';
 
-describe('App (v0.5.0)', () => {
+describe('App (v0.6.0)', () => {
   beforeEach(() => {
     clearHighScores();
     clearSensitivitySettings();
     clearAudioSettings();
   });
 
-  it('APP_VERSION は v0.5.0', () => {
-    expect(APP_VERSION).toBe('v0.5.0');
+  it('APP_VERSION は v0.6.0', () => {
+    expect(APP_VERSION).toBe('v0.6.0');
   });
 
   it('タイトルとバージョン、モード/入力方式選択肢を表示する', () => {
     render(<App />);
     expect(screen.getByText('ミニガン反動制御')).toBeInTheDocument();
-    expect(screen.getByText('v0.5.0')).toBeInTheDocument();
+    expect(screen.getByText('v0.6.0')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '100発' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '15秒' })).toBeInTheDocument();
     expect(

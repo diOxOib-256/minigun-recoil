@@ -1,0 +1,178 @@
+{
+  "version": 1,
+  "taskId": "minigun-range-modeling-004",
+  "generatedAt": "2026-12-29T09:37:56Z",
+  "gpu": "T4",
+  "gpuFullName": "Tesla T4",
+  "generator": "scripts/generate_range_assets.py",
+  "coordinateSystem": {
+    "right": "+X",
+    "up": "+Y",
+    "forward": "+Z",
+    "roomBounds": {
+      "x": [
+        -3.5,
+        3.5
+      ],
+      "y": [
+        0.0,
+        3.4
+      ],
+      "z": [
+        0.2,
+        7.5
+      ]
+    },
+    "targetCenter": [
+      0.0,
+      1.6,
+      4.0
+    ],
+    "targetRadius": 0.9,
+    "ceilingLightPositions": [
+      [
+        0.0,
+        3.32,
+        2.7
+      ],
+      [
+        0.0,
+        3.32,
+        4.7
+      ],
+      [
+        0.0,
+        3.32,
+        6.5
+      ]
+    ],
+    "ballisticPanelPositions": [
+      [
+        -3.38,
+        0.0,
+        2.0
+      ],
+      [
+        -3.38,
+        0.0,
+        4.0
+      ],
+      [
+        -3.38,
+        0.0,
+        6.0
+      ],
+      [
+        3.38,
+        0.0,
+        2.0
+      ],
+      [
+        3.38,
+        0.0,
+        4.0
+      ],
+      [
+        3.38,
+        0.0,
+        6.0
+      ]
+    ]
+  },
+  "textures": {
+    "floor": {
+      "path": "public/textures/range/floor.webp",
+      "width": 512,
+      "height": 512,
+      "sizeBytes": 51248,
+      "webpQuality": 88
+    },
+    "wall": {
+      "path": "public/textures/range/wall.webp",
+      "width": 512,
+      "height": 512,
+      "sizeBytes": 65424,
+      "webpQuality": 88
+    },
+    "backwall": {
+      "path": "public/textures/range/backwall.webp",
+      "width": 512,
+      "height": 512,
+      "sizeBytes": 70322,
+      "webpQuality": 84
+    },
+    "ceiling": {
+      "path": "public/textures/range/ceiling.webp",
+      "width": 512,
+      "height": 512,
+      "sizeBytes": 76170,
+      "webpQuality": 84
+    }
+  },
+  "models": {
+    "target_stand": {
+      "path": "public/models/range/target_stand.glb",
+      "sizeBytes": 44980,
+      "vertices": 1378,
+      "triangles": 708,
+      "nodes": [
+        "base",
+        "frame",
+        "backer"
+      ],
+      "materials": 6,
+      "boundsMin": [
+        -0.985,
+        0.0,
+        -0.35
+      ],
+      "boundsMax": [
+        0.985,
+        2.585,
+        0.46
+      ]
+    },
+    "ceiling_light": {
+      "path": "public/models/range/ceiling_light.glb",
+      "sizeBytes": 20172,
+      "vertices": 600,
+      "triangles": 300,
+      "nodes": [
+        "housing",
+        "diffuser"
+      ],
+      "materials": 5,
+      "boundsMin": [
+        -0.9,
+        -0.14,
+        -0.16
+      ],
+      "boundsMax": [
+        0.9,
+        0.0,
+        0.16
+      ]
+    },
+    "ballistic_panel": {
+      "path": "public/models/range/ballistic_panel.glb",
+      "sizeBytes": 22280,
+      "vertices": 680,
+      "triangles": 340,
+      "nodes": [
+        "frame",
+        "armor"
+      ],
+      "materials": 5,
+      "boundsMin": [
+        -0.14,
+        0.0,
+        -0.28
+      ],
+      "boundsMax": [
+        0.14,
+        3.4,
+        0.28
+      ]
+    }
+  }
+}

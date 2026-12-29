@@ -15,6 +15,22 @@ import type {
   WeaponRenderer,
   WeaponRenderState,
 } from '../engine/weaponRenderer.ts';
+import {
+  createRangeAssetLoader,
+} from '../engine/rangeAssets.ts';
+import type {
+  RangeAssetLoader,
+  RangeAssetsSnapshot,
+  RangeTextureImage,
+  RangeTextureKey,
+} from '../engine/rangeAssets.ts';
+import { drawTexturedQuad } from '../engine/rangeTextureProjector.ts';
+import type { UvPoint } from '../engine/rangeTextureProjector.ts';
+import {
+  collectRangeModelTriangles,
+  hasRangeModel,
+} from '../engine/rangeModelRenderer.ts';
+import type { ProjectedGlbTriangle } from '../engine/rangeModelRenderer.ts';
 import type { GameSimState } from '../hooks/useGameLoop.ts';
 
 export interface RangeCanvasProps {
@@ -48,6 +64,16 @@ interface PolyItem {
   layer: number;
   /** 挿入順。同一 layer・同一深度付近での描画順をカメラ位置に依存させない固定順序 */
   order: number;
+  /**
+   * 面テクスチャ射影情報（layer 0 の部屋面のみ）。設定時は単色 fill の上から
+   * サブクワッド分割したテクスチャを重ね、失敗時は fill がそのまま残る。
+   */
+  texture?: {
+    image: RangeTextureImage;
+    cols: number;
+    rows: number;
+    uvs: readonly [UvPoint, UvPoint, UvPoint, UvPoint];
+  };
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -84,6 +110,7 @@ function drawScene(
   renderer: WeaponRenderer,
   size: CanvasSize,
   verticalFovDeg?: number,
+  rangeAssets?: RangeAssetsSnapshot | null,
 ): void {
   const { cssWidth: width, cssHeight: height, dpr } = size;
   if (width <= 0 || height <= 0) {
@@ -147,8 +174,35 @@ function drawScene(
     { x: x0, y, z: z1 },
   ];
 
+  // 部屋面はテクスチャ読込済みならテクスチャ射影面（layer 0）、
+  // 未読込・失敗時は現行の単色＋ライン描画へシームレスにフォールバックする。
+  const roomSurface = (
+    pts: readonly [Vec3, Vec3, Vec3, Vec3],
+    fill: Rgb,
+    textureKey: RangeTextureKey,
+    uvs: readonly [UvPoint, UvPoint, UvPoint, UvPoint],
+    cols: number,
+    rows: number,
+  ): void => {
+    const image = rangeAssets?.textures[textureKey];
+    if (image) {
+      items.push({
+        pts,
+        fill,
+        alpha: 1,
+        strokeAlpha: 0,
+        lineWidth: 1,
+        layer: 0,
+        order: items.length,
+        texture: { image, cols, rows, uvs },
+      });
+    } else {
+      surface(pts, fill);
+    }
+  };
+
   // --- 射撃場の箱（床・天井・奥壁・左右壁） ---
-  surface(
+  roomSurface(
     [
       { x: -halfW, y: floorY, z: frontZ },
       { x: halfW, y: floorY, z: frontZ },
@@ -156,8 +210,17 @@ function drawScene(
       { x: -halfW, y: floorY, z: backZ },
     ],
     [42, 47, 58],
+    'floor',
+    [
+      { u: 0, v: 0 },
+      { u: 1, v: 0 },
+      { u: 1, v: 1 },
+      { u: 0, v: 1 },
+    ],
+    6,
+    6,
   );
-  surface(
+  roomSurface(
     [
       { x: -halfW, y: ceilY, z: frontZ },
       { x: halfW, y: ceilY, z: frontZ },
@@ -165,8 +228,18 @@ function drawScene(
       { x: -halfW, y: ceilY, z: backZ },
     ],
     [26, 30, 40],
+    'ceiling',
+    [
+      { u: 0, v: 0 },
+      { u: 1, v: 0 },
+      { u: 1, v: 1 },
+      { u: 0, v: 1 },
+    ],
+    6,
+    6,
   );
-  surface(
+  // 奥壁・左右壁は画像の上端がワールド上端に来るよう v を反転する
+  roomSurface(
     [
       { x: -halfW, y: floorY, z: backZ },
       { x: halfW, y: floorY, z: backZ },
@@ -174,9 +247,42 @@ function drawScene(
       { x: -halfW, y: ceilY, z: backZ },
     ],
     [52, 58, 74],
+    'backwall',
+    [
+      { u: 0, v: 1 },
+      { u: 1, v: 1 },
+      { u: 1, v: 0 },
+      { u: 0, v: 0 },
+    ],
+    6,
+    4,
   );
-  surface(quadOnWallX(-halfW, frontZ, backZ, floorY, ceilY), [44, 50, 64]);
-  surface(quadOnWallX(halfW, frontZ, backZ, floorY, ceilY), [38, 44, 58]);
+  roomSurface(
+    quadOnWallX(-halfW, frontZ, backZ, floorY, ceilY) as unknown as readonly [Vec3, Vec3, Vec3, Vec3],
+    [44, 50, 64],
+    'wall',
+    [
+      { u: 0, v: 1 },
+      { u: 1, v: 1 },
+      { u: 1, v: 0 },
+      { u: 0, v: 0 },
+    ],
+    6,
+    4,
+  );
+  roomSurface(
+    quadOnWallX(halfW, frontZ, backZ, floorY, ceilY) as unknown as readonly [Vec3, Vec3, Vec3, Vec3],
+    [38, 44, 58],
+    'wall',
+    [
+      { u: 0, v: 1 },
+      { u: 1, v: 1 },
+      { u: 1, v: 0 },
+      { u: 0, v: 0 },
+    ],
+    6,
+    4,
+  );
 
   // --- 床ライン（等間隔の横断線・縦線・レーン／距離マーク） ---
   for (let z = 1; z < backZ; z += 1) {
@@ -259,13 +365,16 @@ function drawScene(
       0.16,
       1,
     );
-    for (const pillarZ of [2, 4, 6]) {
-      surface(
-        quadOnWallX(side * (halfW - 0.08), pillarZ - 0.28, pillarZ + 0.28, floorY, ceilY),
-        [64, 72, 90],
-        1,
-        2,
-      );
+    // 防弾パネル GLB 読込済みなら現行の柱図形は描かず、GLB（layer 2）に委ねる
+    if (!hasRangeModel(rangeAssets, 'ballisticPanel')) {
+      for (const pillarZ of [2, 4, 6]) {
+        surface(
+          quadOnWallX(side * (halfW - 0.08), pillarZ - 0.28, pillarZ + 0.28, floorY, ceilY),
+          [64, 72, 90],
+          1,
+          2,
+        );
+      }
     }
   }
 
@@ -307,12 +416,18 @@ function drawScene(
   }
   // 天井照明の入れ子パネル: 外枠(2)と内枠(3)を別 layer にする。
   // 同一 layer だと平均深度が pitch 符号で反転し内枠が外枠に塗り潰される点滅が起きる。
-  for (const zc of [2.7, 4.7, 6.5]) {
-    surface(quadOnCeiling(-1.15, 1.15, zc - 0.55, zc + 0.55, ceilY - 0.07), [150, 172, 198], 0.95, 2);
-    surface(quadOnCeiling(-0.9, 0.9, zc - 0.38, zc + 0.38, ceilY - 0.1), [196, 214, 230], 1, 3);
+  // 天井照明 GLB 読込済みなら図形は描かず GLB（layer 3）へ委ねる。
+  if (!hasRangeModel(rangeAssets, 'ceilingLight')) {
+    for (const zc of [2.7, 4.7, 6.5]) {
+      surface(quadOnCeiling(-1.15, 1.15, zc - 0.55, zc + 0.55, ceilY - 0.07), [150, 172, 198], 0.95, 2);
+      surface(quadOnCeiling(-0.9, 0.9, zc - 0.38, zc + 0.38, ceilY - 0.1), [196, 214, 230], 1, 3);
+    }
   }
 
   // --- 的スタンド（台座・支柱・斜材・横桟） ---
+  // 的スタンド GLB 読込済みなら現行図形は描かない（GLB も layer 4-5 相当で、
+  // 的盤 layer 6 の直前。GLB は的背面・外周のみで的盤 z=4.0 を遮らない設計）。
+  if (!hasRangeModel(rangeAssets, 'targetStand')) {
   surface(
     [
       { x: -0.7, y: floorY + 0.015, z: targetZ - 0.45 },
@@ -381,6 +496,7 @@ function drawScene(
       4,
     );
   }
+  }
 
   // --- 3D 的（同心円リング＋ブルズアイ） ---
   // 同心要素はカメラ側（-z）へ段階的にオフセットし、同一平面での深度競合を避ける。
@@ -438,46 +554,92 @@ function drawScene(
   // 点滅していた。layer（部屋面0／デカール1／fixture・レーン・天井外枠2／天井内枠3／
   // スタンド4／横桟5／的6）を第一キーにし、入れ子・同一面要素は別 layer に分離して
   // pitch 符号に依存する深度反転が起きないようにする。深度を第二キー、挿入順を最終キーにする。
-  interface RenderItem {
-    item: PolyItem;
-    screen: { x: number; y: number }[];
-    depth: number;
-  }
-  const renderList: RenderItem[] = [];
+  // 部品 GLB 三角形は同じ layer 体系（2〜5）へ混ぜてソートする。
+  // 的盤・同心円・弾痕の layer 6 は不変で、GLB は必ずその直前に収まる。
+  const glbTriangles: ProjectedGlbTriangle[] = collectRangeModelTriangles(
+    rangeAssets,
+    camera,
+    viewport,
+  );
+  type RenderEntry =
+    | { kind: 'poly'; item: PolyItem; screen: { x: number; y: number }[]; depth: number }
+    | { kind: 'glb'; tri: ProjectedGlbTriangle; depth: number };
+  const entryLayer = (entry: RenderEntry): number =>
+    entry.kind === 'poly' ? entry.item.layer : entry.tri.layer;
+  const entryOrder = (entry: RenderEntry): number =>
+    entry.kind === 'poly' ? entry.item.order : entry.tri.order;
+  const renderList: RenderEntry[] = [];
   for (const item of items) {
     const screen: { x: number; y: number }[] = [];
     let depthSum = 0;
-    let valid = true;
+    let invalidCount = 0;
     for (const pt of item.pts) {
       const projected = projectPoint(camera, pt, viewport);
       if (!projected) {
-        valid = false;
-        break;
+        invalidCount += 1;
+        continue;
       }
       screen.push(projected);
       depthSum += projected.depth;
     }
-    if (valid && screen.length > 0) {
-      renderList.push({ item, screen, depth: depthSum / screen.length });
+    if (screen.length === 0) {
+      continue;
     }
+    // テクスチャ面は角がカメラ後方に回っても面全体を落とさない。
+    // drawTexturedQuad が有効なサブクワッドだけを描くため、見上げ・見下ろし時も
+    // 壁・床・天井が消えず、欠けるのはカメラ後方のサブクワッドのみになる。
+    // 非テクスチャ要素は従来どおり全頂点有効な場合のみ描く（点滅防止レイヤー不変）。
+    if (invalidCount === 0 || item.texture) {
+      renderList.push({ kind: 'poly', item, screen, depth: depthSum / screen.length });
+    }
+  }
+  for (const tri of glbTriangles) {
+    renderList.push({ kind: 'glb', tri, depth: tri.depth });
   }
   renderList.sort(
     (a, b) =>
-      a.item.layer - b.item.layer || b.depth - a.depth || a.item.order - b.item.order,
+      entryLayer(a) - entryLayer(b) || b.depth - a.depth || entryOrder(a) - entryOrder(b),
   );
 
   ctx.save();
   try {
-    for (const { item, screen, depth } of renderList) {
+    for (const entry of renderList) {
+      if (entry.kind === 'glb') {
+        const [s0, s1, s2] = entry.tri.screen;
+        ctx.beginPath();
+        ctx.moveTo(s0.x, s0.y);
+        ctx.lineTo(s1.x, s1.y);
+        ctx.lineTo(s2.x, s2.y);
+        ctx.closePath();
+        ctx.fillStyle = entry.tri.fill;
+        ctx.fill();
+        continue;
+      }
+      const { item, screen, depth } = entry;
       ctx.beginPath();
       ctx.moveTo(screen[0].x, screen[0].y);
       for (let i = 1; i < screen.length; i += 1) {
         ctx.lineTo(screen[i].x, screen[i].y);
       }
-      if (item.fill) {
+      // 部分射影のテクスチャ面（角がカメラ後方の面）は多角形 fill をせず、
+      // 有効なサブクワッドの射影だけを描く（欠けた角は背景グラデーションのまま）。
+      const isPartialTexture = !!item.texture && screen.length !== item.pts.length;
+      if (item.fill && !isPartialTexture) {
         ctx.closePath();
         ctx.fillStyle = shadedColor(item.fill, depth, item.alpha);
         ctx.fill();
+      }
+      if (item.texture && item.pts.length === 4) {
+        // 単色 fill（継ぎ目の隙間埋め）の上からサブクワッド射影を重ねる。
+        // 射影に失敗したサブクワッドは fill がそのまま残る。
+        drawTexturedQuad(
+          ctx,
+          item.texture.image,
+          item.pts as readonly [Vec3, Vec3, Vec3, Vec3],
+          camera,
+          viewport,
+          { cols: item.texture.cols, rows: item.texture.rows, uvs: item.texture.uvs },
+        );
       }
       if (item.stroke) {
         ctx.closePath();
@@ -705,6 +867,21 @@ export default function RangeCanvas({
   );
   const renderer = weaponRenderer ?? ownRenderer;
 
+  // 射撃場アセットは非ブロッキングで読み込む。未読込・失敗時は空の
+  // スナップショットとなり、現行プロシージャル描画へフォールバックする。
+  const rangeAssetLoaderRef = useRef<RangeAssetLoader | null>(null);
+  useEffect(() => {
+    const loader = createRangeAssetLoader();
+    rangeAssetLoaderRef.current = loader;
+    void loader.load();
+    return () => {
+      loader.dispose();
+      if (rangeAssetLoaderRef.current === loader) {
+        rangeAssetLoaderRef.current = null;
+      }
+    };
+  }, []);
+
   useEffect(() => {
     return () => {
       ownRenderer?.dispose?.();
@@ -796,6 +973,7 @@ export default function RangeCanvas({
           dpr,
         },
         verticalFovRef.current,
+        rangeAssetLoaderRef.current?.getSnapshot() ?? null,
       );
     };
     rafId = requestAnimationFrame(draw);

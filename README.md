@@ -1,4 +1,4 @@
-# ミニガン反動制御 (`v0.5.0`)
+# ミニガン反動制御 (`v0.6.0`)
 
 精密スコアアタックゲーム。ミニガンの反動（上方向リフト＋左右スウェイ＋ヒート増幅）を
 ドラッグ／マウス移動で打ち消しながら、的中央を狙い続けて累計スコアを競います。
@@ -68,6 +68,12 @@ npx vite preview --port 4173
 - 設定は `src/lib/sensitivityStore.ts` が localStorage
   （キー `minigun-recoil:sensitivity-settings`）へ保存し、次回起動時に復元します
   （破損 JSON 時は既定値へフォールバック）。
+
+## v0.6.0 の主な変更
+
+- 訓練場を実写寄りにモデリング（`public/textures/range/` の床・壁・奥壁・天井テクスチャと、`public/models/range/` の的スタンド・天井照明・防弾パネル GLB。生成スクリプトは `scripts/generate_range_assets.py`、配置・寸法の契約は `public/models/range/manifest.json`）。
+- テクスチャは Canvas2D のサブクワッド分割アフィン射影で貼付し（`src/engine/rangeTextureProjector.ts`）、部品 GLB は透視投影・背面カリング・near クリップ・法線ライティングで描画します（`src/engine/rangeModelRenderer.ts`）。アセットが無い／読込中の環境では従来のプロシージャル描画へ自動フォールバックします（`src/engine/rangeAssets.ts`）。
+- 描画レイヤー順序（点滅防止の layer 0〜6）は維持し、的盤・同心円・弾痕は従来平面のまま最前面に描画します。
 
 ## v0.5.0 の主な変更
 
