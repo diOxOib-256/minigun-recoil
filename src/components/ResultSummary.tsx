@@ -9,6 +9,8 @@ export interface ResultSummaryProps {
   isNewBest: boolean;
   /** ラン前のベストスコア（差分表示用）。省略時は差分を表示しない */
   previousBest?: number;
+  /** 背景プレビューの垂直FOV。省略時は既定値 */
+  verticalFovDeg?: number;
   onRetry: () => void;
   onTitle: () => void;
 }
@@ -34,6 +36,7 @@ export default function ResultSummary({
   summary,
   isNewBest,
   previousBest,
+  verticalFovDeg,
   onRetry,
   onTitle,
 }: ResultSummaryProps) {
@@ -91,7 +94,7 @@ export default function ResultSummary({
 
   return (
     <main className="relative flex min-h-full flex-col items-center justify-center overflow-x-hidden bg-[#0a0f1a] px-4 py-6 text-slate-100">
-      <RangeBackground />
+      <RangeBackground verticalFovDeg={verticalFovDeg} />
       <div className="relative z-10 flex w-full max-w-md flex-col items-center gap-4">
         <div className="metal-panel flex w-full flex-col items-center gap-4 px-4 py-4">
         <div className="relative flex flex-col items-center gap-1">

@@ -40,6 +40,11 @@ export interface RangeCanvasProps {
   verticalFovDeg?: number;
   /** 武器描画の差し替え口。省略時はプレースホルダーレンダラー。 */
   weaponRenderer?: WeaponRenderer;
+  /**
+   * 'background' はタイトル／リザルト用の非操作な静止画プレビュー。
+   * RAFループ・レティクル・武器描画を行わず、初回・リサイズ・アセット読込完了時だけ描く。
+   */
+  variant?: 'game' | 'background';
 }
 
 /** 同心円の半径比率（外周→内側） */
@@ -111,6 +116,7 @@ function drawScene(
   size: CanvasSize,
   verticalFovDeg?: number,
   rangeAssets?: RangeAssetsSnapshot | null,
+  showReticle: boolean = true,
 ): void {
   const { cssWidth: width, cssHeight: height, dpr } = size;
   if (width <= 0 || height <= 0) {
@@ -812,37 +818,39 @@ function drawScene(
     renderer.render(ctx, renderState);
   }
 
-  // 照準レティクルは画面中央に固定（カメラが動いて的を捉える）
-  const centreX = width / 2;
-  const centreY = height / 2;
-  const reticleRadius =
-    Math.max(10, Math.min(width, height) * 0.045) *
-    (1 + sim.spinRatio * 0.35 + sim.heatRatio * 0.5);
-  ctx.save();
-  try {
-    ctx.strokeStyle = overheat ? '#f87171' : '#fbbf24';
-    ctx.lineWidth = 1.75;
-    ctx.beginPath();
-    ctx.arc(centreX, centreY, reticleRadius, 0, Math.PI * 2);
-    ctx.stroke();
-    const tick = reticleRadius * 0.45;
-    const gap = reticleRadius * 0.35;
-    ctx.beginPath();
-    ctx.moveTo(centreX - reticleRadius - tick, centreY);
-    ctx.lineTo(centreX - gap, centreY);
-    ctx.moveTo(centreX + gap, centreY);
-    ctx.lineTo(centreX + reticleRadius + tick, centreY);
-    ctx.moveTo(centreX, centreY - reticleRadius - tick);
-    ctx.lineTo(centreX, centreY - gap);
-    ctx.moveTo(centreX, centreY + gap);
-    ctx.lineTo(centreX, centreY + reticleRadius + tick);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(centreX, centreY, 1.8, 0, Math.PI * 2);
-    ctx.fillStyle = '#fef3c7';
-    ctx.fill();
-  } finally {
-    ctx.restore();
+  if (showReticle) {
+    // 照準レティクルは画面中央に固定（カメラが動いて的を捉える）
+      const centreX = width / 2;
+    const centreY = height / 2;
+    const reticleRadius =
+      Math.max(10, Math.min(width, height) * 0.045) *
+      (1 + sim.spinRatio * 0.35 + sim.heatRatio * 0.5);
+    ctx.save();
+    try {
+      ctx.strokeStyle = overheat ? '#f87171' : '#fbbf24';
+      ctx.lineWidth = 1.75;
+      ctx.beginPath();
+      ctx.arc(centreX, centreY, reticleRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      const tick = reticleRadius * 0.45;
+      const gap = reticleRadius * 0.35;
+      ctx.beginPath();
+      ctx.moveTo(centreX - reticleRadius - tick, centreY);
+      ctx.lineTo(centreX - gap, centreY);
+      ctx.moveTo(centreX + gap, centreY);
+      ctx.lineTo(centreX + reticleRadius + tick, centreY);
+      ctx.moveTo(centreX, centreY - reticleRadius - tick);
+      ctx.lineTo(centreX, centreY - gap);
+      ctx.moveTo(centreX, centreY + gap);
+      ctx.lineTo(centreX, centreY + reticleRadius + tick);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(centreX, centreY, 1.8, 0, Math.PI * 2);
+      ctx.fillStyle = '#fef3c7';
+      ctx.fill();
+    } finally {
+      ctx.restore();
+    }
   }
 }
 
@@ -854,9 +862,13 @@ export default function RangeCanvas({
   simRef,
   verticalFovDeg,
   weaponRenderer,
+  variant = 'game',
 }: RangeCanvasProps) {
   const verticalFovRef = useRef<number | undefined>(verticalFovDeg);
   verticalFovRef.current = verticalFovDeg;
+  const variantRef = useRef(variant);
+  variantRef.current = variant;
+  const drawRef = useRef<(() => void) | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const offscreenRef = useRef<HTMLCanvasElement | null>(null);
   const sizeRef = useRef<CanvasSize>({ cssWidth: 0, cssHeight: 0, dpr: 1 });
@@ -873,7 +885,12 @@ export default function RangeCanvas({
   useEffect(() => {
     const loader = createRangeAssetLoader();
     rangeAssetLoaderRef.current = loader;
-    void loader.load();
+    void loader.load().then(() => {
+      // 背景プレビューはRAFを持たないため、テクスチャ／GLB読込完了時に1回だけ再描画する
+      if (variantRef.current === 'background') {
+        drawRef.current?.();
+      }
+    });
     return () => {
       loader.dispose();
       if (rangeAssetLoaderRef.current === loader) {
@@ -922,23 +939,29 @@ export default function RangeCanvas({
 
     resize();
 
+    const redrawIfBackground = (): void => {
+      if (variantRef.current === 'background') {
+        drawRef.current?.();
+      }
+    };
     let observer: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(() => {
         resize();
+        redrawIfBackground();
       });
       observer.observe(canvas);
     }
     const onWindowResize = (): void => {
       resize();
+      redrawIfBackground();
     };
     if (typeof window !== 'undefined') {
       window.addEventListener('resize', onWindowResize);
     }
 
     let rafId = 0;
-    const draw = (): void => {
-      rafId = requestAnimationFrame(draw);
+    const drawFrame = (): void => {
       const sim = simRef.current;
       if (!sim || !renderer) {
         return;
@@ -974,18 +997,39 @@ export default function RangeCanvas({
         },
         verticalFovRef.current,
         rangeAssetLoaderRef.current?.getSnapshot() ?? null,
+        variantRef.current !== 'background',
       );
     };
-    rafId = requestAnimationFrame(draw);
+    drawRef.current = drawFrame;
+    if (variantRef.current === 'background') {
+      // 静止画プレビュー: RAFループは回さず初回のみ描く（以降はリサイズ／読込完了／FOV変更時）
+      drawFrame();
+    } else {
+      const loop = (): void => {
+        rafId = requestAnimationFrame(loop);
+        drawFrame();
+      };
+      rafId = requestAnimationFrame(loop);
+    }
 
     return () => {
+      if (drawRef.current === drawFrame) {
+        drawRef.current = null;
+      }
       cancelAnimationFrame(rafId);
       observer?.disconnect();
       if (typeof window !== 'undefined') {
         window.removeEventListener('resize', onWindowResize);
       }
     };
-  }, [renderer, simRef]);
+  }, [renderer, simRef, variant]);
+
+  // 背景プレビューのFOV変更時は静止画を描き直す（ゲーム中はRAFが毎フレーム参照する）
+  useEffect(() => {
+    if (variant === 'background') {
+      drawRef.current?.();
+    }
+  }, [verticalFovDeg, variant]);
 
   return (
     <canvas

@@ -27,17 +27,12 @@ describe('App (v0.6.1)', () => {
     expect(APP_VERSION).toBe('v0.6.1');
   });
 
-  it('タイトル背景は訓練場の生成テクスチャ（壁・天井・床・奥壁）を使う', () => {
+  it('タイトル背景は実際の訓練場Canvasを使い金属パネルに収める', () => {
     const { container } = render(<App />);
     expect(screen.getByText('v0.6.1')).toBeInTheDocument();
-    const keys = [...container.querySelectorAll('[data-texture-key]')].map(
-      (el) => el.getAttribute('data-texture-key'),
-    );
-    expect(keys).toEqual(
-      expect.arrayContaining(['backwall', 'wall-left', 'wall-right', 'ceiling', 'floor']),
-    );
-    const backwall = container.querySelector('[data-texture-key="backwall"]');
-    expect(backwall?.getAttribute('style')).toContain('/textures/range/backwall.webp');
+    // 背景プレビュー用の射撃場Canvasが1つある（HUD・レティクルは出ない）
+    expect(container.querySelectorAll('canvas[aria-label="射撃場"]')).toHaveLength(1);
+    expect(screen.queryByLabelText('ゲーム画面')).not.toBeInTheDocument();
     expect(container.querySelector('.metal-panel')).not.toBeNull();
   });
 

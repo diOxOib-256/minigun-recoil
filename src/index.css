@@ -34,63 +34,6 @@ canvas {
   background: #0a0f1a;
 }
 
-.range-bg__backwall {
-  position: absolute;
-  inset: 0;
-  background-size: cover;
-  background-position: center 42%;
-  filter: brightness(0.72) saturate(0.9);
-}
-
-.range-bg__side {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 18%;
-  opacity: 0.8;
-  background-size: cover;
-  background-position: center;
-  filter: brightness(0.6) saturate(0.9);
-}
-
-.range-bg__side--left {
-  left: 0;
-  -webkit-mask-image: linear-gradient(to right, black 40%, transparent 98%);
-  mask-image: linear-gradient(to right, black 40%, transparent 98%);
-}
-
-.range-bg__side--right {
-  right: 0;
-  -webkit-mask-image: linear-gradient(to left, black 40%, transparent 98%);
-  mask-image: linear-gradient(to left, black 40%, transparent 98%);
-}
-
-.range-bg__ceiling {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 30%;
-  background-size: cover;
-  background-position: center top;
-  filter: brightness(0.8);
-  -webkit-mask-image: linear-gradient(to bottom, black 55%, transparent 98%);
-  mask-image: linear-gradient(to bottom, black 55%, transparent 98%);
-}
-
-.range-bg__floor {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  height: 26%;
-  background-size: cover;
-  background-position: center bottom;
-  filter: brightness(0.65);
-  -webkit-mask-image: linear-gradient(to top, black 55%, transparent 98%);
-  mask-image: linear-gradient(to top, black 55%, transparent 98%);
-}
-
 .range-bg__scrim {
   position: absolute;
   inset: 0;
@@ -101,15 +44,13 @@ canvas {
 
 /* --- 金属パネル／ボタン（壁パネル・防弾鋼板の質感に寄せる） --- */
 .metal-panel {
-  background: linear-gradient(165deg, rgba(32, 44, 63, 0.9), rgba(13, 20, 36, 0.93));
+  background: linear-gradient(165deg, rgba(32, 44, 63, 0.86), rgba(13, 20, 36, 0.9));
   border: 1px solid rgba(148, 163, 184, 0.34);
   border-radius: 12px;
   box-shadow:
     inset 0 1px 0 rgba(226, 232, 240, 0.15),
     inset 0 -1px 0 rgba(0, 0, 0, 0.45),
     0 14px 36px rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(8px) saturate(1.05);
-  -webkit-backdrop-filter: blur(8px) saturate(1.05);
 }
 
 .metal-inset {

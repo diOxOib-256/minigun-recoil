@@ -410,6 +410,7 @@ export default function App({ weaponRenderer }: AppProps) {
           bestBeforeRun[getHighScoreKey(summary.mode, summary.inputMethod)] ??
           0
         }
+        verticalFovDeg={settings.verticalFovDeg}
         onRetry={handleRetry}
         onTitle={handleBackToTitle}
       />
@@ -441,7 +442,7 @@ export default function App({ weaponRenderer }: AppProps) {
 
   return (
     <main className="relative flex h-full flex-col items-center overflow-x-hidden overflow-y-auto bg-[#0a0f1a] px-4 py-6 text-slate-100">
-      <RangeBackground />
+      <RangeBackground verticalFovDeg={settings.verticalFovDeg} />
       <div className="relative z-10 flex w-full flex-col items-center gap-3">
         <p className="range-title-shadow relative text-xs tracking-widest text-amber-400">{APP_VERSION}</p>
         <h1 className="range-title-shadow relative text-center text-3xl font-bold tracking-wide sm:text-4xl">

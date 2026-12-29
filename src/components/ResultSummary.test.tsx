@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 describe('ResultSummary', () => {
-  it('背景は訓練場の生成テクスチャを使い金属パネルに収める', () => {
+  it('背景は実際の訓練場Canvasを使い金属パネルに収める', () => {
     const { container } = render(
       <ResultSummary
         summary={makeSummary()}
@@ -31,12 +31,7 @@ describe('ResultSummary', () => {
         onTitle={vi.fn()}
       />,
     );
-    const keys = [...container.querySelectorAll('[data-texture-key]')].map(
-      (el) => el.getAttribute('data-texture-key'),
-    );
-    expect(keys).toEqual(
-      expect.arrayContaining(['backwall', 'ceiling', 'floor']),
-    );
+    expect(container.querySelectorAll('canvas[aria-label="射撃場"]')).toHaveLength(1);
     expect(container.querySelector('.metal-panel')).not.toBeNull();
   });
 
