@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { ChangeEvent, KeyboardEvent } from 'react';
 import HudOverlay from './components/HudOverlay.tsx';
 import RangeCanvas from './components/RangeCanvas.tsx';
 import ResultSummary from './components/ResultSummary.tsx';
@@ -163,6 +164,100 @@ export interface AppProps {
 
 const numberInputClass =
   'w-20 rounded-md bg-slate-800 px-2 py-1 text-sm tabular-nums text-slate-100';
+
+/**
+ * 編集中の文字列ドラフトを持つ数値入力。
+ *
+ * - 範囲内の有効値なら入力のたびに即時反映する（設定へ即保存）
+ * - 空文字・範囲外・入力途中（例: `400` の途中にある `4` や `40`）はドラフトとして
+ *   表示を維持するが、設定には反映しないため手入力を妨げない
+ * - `onBlur`（および Enter）でクランプして確定し、空・無効入力は元の値へ戻す
+ */
+interface SensitivityNumberInputProps {
+  ariaLabel: string;
+  className?: string;
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  onCommit: (value: number) => void;
+}
+
+function SensitivityNumberInput({
+  ariaLabel,
+  className,
+  min,
+  max,
+  step,
+  value,
+  onCommit,
+}: SensitivityNumberInputProps) {
+  const [draft, setDraft] = useState<string | null>(null);
+
+  const clampToRange = useCallback(
+    (parsed: number): number => Math.min(max, Math.max(min, parsed)),
+    [max, min],
+  );
+
+  const commitClamped = useCallback(
+    (raw: string | null) => {
+      if (raw === null) {
+        return;
+      }
+      const parsed = Number.parseFloat(raw);
+      if (Number.isFinite(parsed)) {
+        onCommit(clampToRange(parsed));
+      }
+    },
+    [clampToRange, onCommit],
+  );
+
+  const handleFocus = (): void => {
+    setDraft((prev) => prev ?? String(value));
+  };
+
+  const handleChange = (event: ChangeEvent<HTMLInputElement>): void => {
+    const raw = event.target.value;
+    setDraft(raw);
+    const parsed = Number.parseFloat(raw);
+    if (
+      Number.isFinite(parsed) &&
+      parsed >= min &&
+      parsed <= max
+    ) {
+      onCommit(parsed);
+    }
+  };
+
+  const handleBlur = (): void => {
+    commitClamped(draft);
+    setDraft(null);
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.key === 'Enter') {
+      commitClamped(draft ?? String(value));
+      setDraft(null);
+      event.currentTarget.blur();
+    }
+  };
+
+  return (
+    <input
+      type="number"
+      className={className ?? numberInputClass}
+      aria-label={ariaLabel}
+      min={min}
+      max={max}
+      step={step}
+      value={draft ?? String(value)}
+      onFocus={handleFocus}
+      onChange={handleChange}
+      onBlur={handleBlur}
+      onKeyDown={handleKeyDown}
+    />
+  );
+}
 
 export default function App({ weaponRenderer }: AppProps) {
   const [phase, setPhase] = useState<Phase>('title');
@@ -437,19 +532,14 @@ export default function App({ weaponRenderer }: AppProps) {
 
             <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
               <span>DPI</span>
-              <input
-                type="number"
-                className={numberInputClass}
-                aria-label="DPI"
+              <SensitivityNumberInput
+                ariaLabel="DPI"
                 min={TUNING.input.dpiMin}
                 max={TUNING.input.dpiMax}
                 step={50}
                 value={settings.dpi}
-                onChange={(event) => {
-                  const value = parseNumber(event.target.value);
-                  if (value !== null) {
-                    updateSettings({ dpi: clampDpi(value) });
-                  }
+                onCommit={(value) => {
+                  updateSettings({ dpi: clampDpi(value) });
                 }}
               />
             </label>
@@ -457,19 +547,14 @@ export default function App({ weaponRenderer }: AppProps) {
             {settings.pcMode === 'CM360' ? (
               <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
                 <span>cm/360</span>
-                <input
-                  type="number"
-                  className={numberInputClass}
-                  aria-label="cm/360"
+                <SensitivityNumberInput
+                  ariaLabel="cm/360"
                   min={TUNING.input.cm360Min}
                   max={TUNING.input.cm360Max}
                   step={0.5}
                   value={settings.cm360}
-                  onChange={(event) => {
-                    const value = parseNumber(event.target.value);
-                    if (value !== null) {
-                      updateSettings({ cm360: clampCm360(value) });
-                    }
+                  onCommit={(value) => {
+                    updateSettings({ cm360: clampCm360(value) });
                   }}
                 />
                 <span>cm</span>
@@ -497,19 +582,14 @@ export default function App({ weaponRenderer }: AppProps) {
                 </label>
                 <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
                   <span>ゲーム感度</span>
-                  <input
-                    type="number"
-                    className={numberInputClass}
-                    aria-label="ゲーム感度"
+                  <SensitivityNumberInput
+                    ariaLabel="ゲーム感度"
                     min={TUNING.input.gameSensitivityMin}
                     max={TUNING.input.gameSensitivityMax}
                     step={0.01}
                     value={currentGameSensitivity}
-                    onChange={(event) => {
-                      const value = parseNumber(event.target.value);
-                      if (value !== null) {
-                        handleGameSensitivityChange(value);
-                      }
+                    onCommit={(value) => {
+                      handleGameSensitivityChange(value);
                     }}
                   />
                   <span

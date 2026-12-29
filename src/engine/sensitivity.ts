@@ -10,10 +10,10 @@ import { TUNING } from '../config/tuning.ts';
  *   - CS2: `0.022` deg/count
  *   - Overwatch: `0.0066` deg/count
  * - ゲーム感度 → cm/360: `cm360 = (360 / (gameSensitivity * yaw * dpi)) * 2.54`
- *   （`gameSensitivity * yaw * dpi` = 360° 振り向くのに必要なカウント数。
- *   それで 360 を割ると回転あたりのカウント数、×2.54 で cm 換算）
+ *   （`gameSensitivity * yaw * dpi` = 1インチあたりの回転角（deg/inch）。
+ *   360° をそれで割ると 360° 回転に必要なマウス移動距離（inch）が得られ、×2.54 で cm 換算する）
  * - cm/360 → rad/count: `radPerCount = (2 * Math.PI * 2.54) / (cm360 * dpi)`
- *   （360° = 2π rad を、cm/360×dpi で得られるカウント数で割る）
+ *   （`(cm360 / 2.54) * dpi` = 360°あたりのカウント数。360° = 2π rad をそのカウント数で割る）
  */
 
 export type SensitivityMode = 'CM360' | 'GAME';

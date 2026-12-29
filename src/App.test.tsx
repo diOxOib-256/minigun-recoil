@@ -90,6 +90,75 @@ describe('App (v0.4.0)', () => {
     expect(loadSensitivitySettings().dpi).toBe(1600);
   });
 
+  it('DPI 手入力では空文字・入力途中を許容し、範囲内で即時反映、blurでクランプ確定する', () => {
+    render(<App />);
+    const dpiInput = screen.getByLabelText('DPI') as HTMLInputElement;
+    expect(dpiInput.value).toBe('800');
+
+    // 空文字にしてもドラフトが保持され、保存値は既定のまま壊れない
+    fireEvent.change(dpiInput, { target: { value: '' } });
+    expect(dpiInput.value).toBe('');
+    expect(loadSensitivitySettings().dpi).toBe(800);
+
+    // 入力途中（400 の途中にある 4）は下限へクランプせずドラフト表示を維持する
+    fireEvent.change(dpiInput, { target: { value: '4' } });
+    expect(dpiInput.value).toBe('4');
+    expect(loadSensitivitySettings().dpi).toBe(800);
+
+    // 範囲内（400）になった時点で即時反映される
+    fireEvent.change(dpiInput, { target: { value: '400' } });
+    expect(loadSensitivitySettings().dpi).toBe(400);
+
+    // 範囲外（50）を blur すると下限 100 へクランプ確定する
+    fireEvent.change(dpiInput, { target: { value: '50' } });
+    fireEvent.blur(dpiInput);
+    expect(loadSensitivitySettings().dpi).toBe(100);
+    expect(dpiInput.value).toBe('100');
+  });
+
+  it('cm/360 手入力では入力途中を許容し、Enter でクランプ確定する', () => {
+    render(<App />);
+    const cm360Input = screen.getByLabelText('cm/360') as HTMLInputElement;
+
+    // 25 の途中にある 2 はクランプされず、保存値も既定のまま
+    fireEvent.change(cm360Input, { target: { value: '2' } });
+    expect(cm360Input.value).toBe('2');
+    expect(loadSensitivitySettings().cm360).toBe(30);
+
+    // 範囲内（25）で即時反映される
+    fireEvent.change(cm360Input, { target: { value: '25' } });
+    expect(loadSensitivitySettings().cm360).toBe(25);
+
+    // 範囲外（2）のまま Enter すると下限 5 へクランプ確定する
+    fireEvent.change(cm360Input, { target: { value: '2' } });
+    fireEvent.keyDown(cm360Input, { key: 'Enter' });
+    expect(loadSensitivitySettings().cm360).toBe(5);
+    expect(cm360Input.value).toBe('5');
+  });
+
+  it('ゲーム感度手入力では空文字を許容し、blurで元の値へ戻す', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'ゲーム換算' }));
+    const sensInput = screen.getByLabelText('ゲーム感度') as HTMLInputElement;
+    expect(sensInput.value).toBe('0.35');
+
+    // 0.25 の途中にある 0 は範囲外のため即時反映せずドラフト表示を維持する
+    fireEvent.change(sensInput, { target: { value: '0' } });
+    expect(sensInput.value).toBe('0');
+    expect(loadSensitivitySettings().gameSensitivities.VALORANT).toBe(0.35);
+
+    // 範囲内（0.25）で即時反映される
+    fireEvent.change(sensInput, { target: { value: '0.25' } });
+    expect(loadSensitivitySettings().gameSensitivities.VALORANT).toBe(0.25);
+
+    // 空文字のまま blur すると元の値（0.25）へ戻り保存値も壊れない
+    fireEvent.change(sensInput, { target: { value: '' } });
+    expect(sensInput.value).toBe('');
+    fireEvent.blur(sensInput);
+    expect(sensInput.value).toBe('0.25');
+    expect(loadSensitivitySettings().gameSensitivities.VALORANT).toBe(0.25);
+  });
+
   it('モードと入力方式の選択状態が切り替わる', () => {
     render(<App />);
     const timeButton = screen.getByRole('button', { name: '15秒' });
