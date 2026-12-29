@@ -3,8 +3,11 @@ import { TUNING } from '../config/tuning.ts';
 import type { ShotRecord } from '../types/scoreAttack.ts';
 import {
   calculateShotScore,
+  computeScoreDiff,
   createShotRecord,
   formatScore,
+  formatScoreDiff,
+  getBestDiffLabel,
   summarizeRun,
 } from './scoringEngine.ts';
 
@@ -146,5 +149,33 @@ describe('createShotRecord / summarizeRun', () => {
   it('playedAt 未指定時は ISO 文字列が入る', () => {
     const summary = summarizeRun({ mode: 'BURST_100', inputMethod: 'MOUSE_FREE', shots: [] });
     expect(new Date(summary.playedAt).toISOString()).toBe(summary.playedAt);
+  });
+});
+
+describe('ベストとの差分（computeScoreDiff / formatScoreDiff / getBestDiffLabel）', () => {
+  it('スコアがベスト未満なら負の差分になる', () => {
+    expect(computeScoreDiff(900, 1000)).toBe(-100);
+    expect(formatScoreDiff(computeScoreDiff(900, 1000))).toBe('-100.000');
+    expect(getBestDiffLabel(900, 1000)).toBe('-100.000');
+  });
+
+  it('スコアがベストを超えれば正の差分になる', () => {
+    expect(computeScoreDiff(1050.5, 1000)).toBe(50.5);
+    expect(formatScoreDiff(50.5)).toBe('+50.500');
+    expect(getBestDiffLabel(1050.5, 1000)).toBe('+50.500');
+  });
+
+  it('同点なら ±0.000、ベストなし（0）は差分ラベルなし', () => {
+    expect(formatScoreDiff(0)).toBe('±0.000');
+    expect(getBestDiffLabel(1000, 1000)).toBe('±0.000');
+    expect(getBestDiffLabel(500, 0)).toBeNull();
+    expect(getBestDiffLabel(500, Number.NaN)).toBeNull();
+  });
+
+  it('非有限値は安全に 0 扱いになり小数第3位へ丸める', () => {
+    expect(computeScoreDiff(Number.NaN, 100)).toBe(-100);
+    expect(formatScoreDiff(Number.NaN)).toBe('±0.000');
+    expect(computeScoreDiff(100.0004, 100)).toBe(0);
+    expect(computeScoreDiff(100.0016, 100)).toBe(0.002);
   });
 });

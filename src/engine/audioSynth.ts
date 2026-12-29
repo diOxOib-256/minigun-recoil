@@ -164,7 +164,7 @@ export class MinigunAudioSynth {
   private context: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private muted = false;
-  private readonly masterVolume = TUNING.audio.defaultMasterVolume;
+  private volume: number = TUNING.audio.defaultMasterVolume;
 
   /** AudioContext を生成・再開する。利用できなければ false を返す（例外は出さない）。 */
   unlockAudio(): boolean {
@@ -176,7 +176,7 @@ export class MinigunAudioSynth {
         }
         this.context = new Ctor();
         this.masterGain = this.context.createGain();
-        this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
+        this.masterGain.gain.value = this.muted ? 0 : this.volume;
         this.masterGain.connect(this.context.destination);
       }
       if (this.context.state === 'suspended') {
@@ -193,7 +193,7 @@ export class MinigunAudioSynth {
     try {
       if (this.masterGain && this.context) {
         this.masterGain.gain.setValueAtTime(
-          muted ? 0 : this.masterVolume,
+          muted ? 0 : this.volume,
           this.context.currentTime,
         );
       }
@@ -204,6 +204,28 @@ export class MinigunAudioSynth {
 
   isMuted(): boolean {
     return this.muted;
+  }
+
+  /** マスター音量（0〜1）を設定する。非有限値は無視する。 */
+  setVolume(volume: number): void {
+    if (!Number.isFinite(volume)) {
+      return;
+    }
+    this.volume = Math.min(1, Math.max(0, volume));
+    try {
+      if (this.masterGain && this.context) {
+        this.masterGain.gain.setValueAtTime(
+          this.muted ? 0 : this.volume,
+          this.context.currentTime,
+        );
+      }
+    } catch {
+      // 音量切替の失敗でゲームを落とさない
+    }
+  }
+
+  getVolume(): number {
+    return this.volume;
   }
 
   private ensureContext(): AudioContext | null {
@@ -393,6 +415,7 @@ export class MinigunAudioSynth {
   /** テスト等のための内部状態リセット。 */
   resetForTest(): void {
     this.muted = false;
+    this.volume = TUNING.audio.defaultMasterVolume;
     this.context = null;
     this.masterGain = null;
   }
@@ -427,4 +450,12 @@ export function setMuted(muted: boolean): void {
 
 export function isMuted(): boolean {
   return audioSynth.isMuted();
+}
+
+export function setVolume(volume: number): void {
+  audioSynth.setVolume(volume);
+}
+
+export function getVolume(): number {
+  return audioSynth.getVolume();
 }

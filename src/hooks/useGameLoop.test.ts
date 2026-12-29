@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   advanceRunClock,
+  createInitialSim,
   invalidateRun,
   isShootingLocked,
+  pointerDownActionFor,
   releaseTrigger,
   shouldInvalidateOnPointerCancel,
+  shouldRetryOnEscape,
+  shouldRetryOnPointerLockExit,
 } from './useGameLoop.ts';
 
 type SimLike = {
@@ -104,5 +108,129 @@ describe('pointercancel の対象ポインタ判定（Minor 1）', () => {
 
   it('activePointer が無い場合は対象とする', () => {
     expect(shouldInvalidateOnPointerCancel(null, 9)).toBe(true);
+  });
+});
+
+describe('Esc直リトライの判定', () => {
+  it('準備中・発射中・無効化後はリトライ対象、終了済みは対象外', () => {
+    expect(shouldRetryOnEscape({ finished: false })).toBe(true);
+    expect(shouldRetryOnEscape({ finished: true })).toBe(false);
+  });
+
+  it('Pointer Lock解除のリトライは終了済み・意図的解除・リトライ済み・未ロック時に対象外', () => {
+    const base = {
+      wasLocked: true,
+      finished: false,
+      intentionalExit: false,
+      alreadyRetried: false,
+    };
+    expect(shouldRetryOnPointerLockExit(base)).toBe(true);
+    expect(shouldRetryOnPointerLockExit({ ...base, wasLocked: false })).toBe(false);
+    expect(shouldRetryOnPointerLockExit({ ...base, finished: true })).toBe(false);
+    expect(shouldRetryOnPointerLockExit({ ...base, intentionalExit: true })).toBe(false);
+    expect(shouldRetryOnPointerLockExit({ ...base, alreadyRetried: true })).toBe(false);
+  });
+});
+
+describe('pointerdown の動作判定（スタート時ロック）', () => {
+  it('マウスロック希望・未ロック・ロック可能なら発射せずロックを取得する', () => {
+    expect(
+      pointerDownActionFor({
+        desiredInputMethod: 'MOUSE_LOCK',
+        pointerType: 'mouse',
+        pointerLocked: false,
+        lockUnavailable: false,
+      }),
+    ).toBe('request-lock');
+  });
+
+  it('ロック中・ロック不可・フリー・マウス以外は発射する', () => {
+    expect(
+      pointerDownActionFor({
+        desiredInputMethod: 'MOUSE_LOCK',
+        pointerType: 'mouse',
+        pointerLocked: true,
+        lockUnavailable: false,
+      }),
+    ).toBe('trigger');
+    expect(
+      pointerDownActionFor({
+        desiredInputMethod: 'MOUSE_LOCK',
+        pointerType: 'mouse',
+        pointerLocked: false,
+        lockUnavailable: true,
+      }),
+    ).toBe('trigger');
+    expect(
+      pointerDownActionFor({
+        desiredInputMethod: 'MOUSE_FREE',
+        pointerType: 'mouse',
+        pointerLocked: false,
+        lockUnavailable: false,
+      }),
+    ).toBe('trigger');
+    expect(
+      pointerDownActionFor({
+        desiredInputMethod: 'MOUSE_LOCK',
+        pointerType: 'touch',
+        pointerLocked: false,
+        lockUnavailable: false,
+      }),
+    ).toBe('trigger');
+    expect(
+      pointerDownActionFor({
+        desiredInputMethod: 'TOUCH_DRAG',
+        pointerType: 'touch',
+        pointerLocked: false,
+        lockUnavailable: false,
+      }),
+    ).toBe('trigger');
+  });
+});
+
+describe('リトライ時の初期状態（スコア不正防止）', () => {
+  const options = {
+    mode: 'BURST_100' as const,
+    inputMethod: 'MOUSE_LOCK' as const,
+    pcRadPerCount: 0.001,
+    touchMultiplier: 1,
+    verticalFovDeg: 60,
+    muted: false,
+    seed: 42,
+    onFinish: () => undefined,
+  };
+
+  it('新規ランはタイマー・残弾・スコア・コンボ相当・ヒート・発射フラグが初期化される', () => {
+    const sim = createInitialSim(options);
+    expect(sim.totalScore).toBe(0);
+    expect(sim.lastScore).toBeNull();
+    expect(sim.shots).toEqual([]);
+    expect(sim.elapsedSec).toBe(0);
+    expect(sim.heatRatio).toBe(0);
+    expect(sim.spinRatio).toBe(0);
+    expect(sim.triggerDown).toBe(false);
+    expect(sim.hasTriggered).toBe(false);
+    expect(sim.finished).toBe(false);
+    expect(sim.invalidated).toBe(false);
+    expect(sim.impacts).toEqual([]);
+    expect(sim.shells).toEqual([]);
+    expect(sim.yawRad).toBe(0);
+    expect(sim.pitchRad).toBe(0);
+  });
+
+  it('汚れたランから作り直しても前ラン状態が引き継がれない', () => {
+    const dirty = createInitialSim(options);
+    dirty.totalScore = 9999;
+    dirty.hasTriggered = true;
+    dirty.triggerDown = true;
+    dirty.elapsedSec = 10;
+    dirty.heatRatio = 0.9;
+    dirty.invalidated = true;
+    const fresh = createInitialSim(options);
+    expect(fresh.totalScore).toBe(0);
+    expect(fresh.hasTriggered).toBe(false);
+    expect(fresh.invalidated).toBe(false);
+    expect(fresh.heatRatio).toBe(0);
+    expect(fresh.elapsedSec).toBe(0);
   });
 });

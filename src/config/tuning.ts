@@ -142,6 +142,10 @@ export const TUNING = {
   audio: {
     /** マスター音量のデフォルト値（0〜1） */
     defaultMasterVolume: 0.35,
+    /** 音量設定の範囲・刻み（0〜1） */
+    volumeMin: 0,
+    volumeMax: 1,
+    volumeStep: 0.05,
   },
 } as const;
 

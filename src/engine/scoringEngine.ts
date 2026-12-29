@@ -65,6 +65,40 @@ export function formatScore(score: number): string {
   return safe.toFixed(TUNING.scoring.scoreDecimals);
 }
 
+/** スコアとラン前ベストとの差（小数第3位に丸め）。非有限値は 0 扱い。 */
+export function computeScoreDiff(score: number, bestBefore: number): number {
+  const safeScore = Number.isFinite(score) ? score : 0;
+  const safeBest = Number.isFinite(bestBefore) && bestBefore > 0 ? bestBefore : 0;
+  return roundScore(safeScore - safeBest);
+}
+
+/** 差分を符号付きで文字列化する（+N / -N / ±0.000）。 */
+export function formatScoreDiff(diff: number): string {
+  const rounded = roundScore(Number.isFinite(diff) ? diff : 0);
+  if (rounded > 0) {
+    return `+${formatScore(rounded)}`;
+  }
+  if (rounded < 0) {
+    return `-${formatScore(-rounded)}`;
+  }
+  return `±${formatScore(0)}`;
+}
+
+/**
+ * リザルト画面のベスト差表示ラベル。
+ * 新ベスト時（ベスト前 > 0）・ベスト未満時は差分、初回新ベスト・ベストなしは null。
+ */
+export function getBestDiffLabel(
+  score: number,
+  bestBefore: number,
+): string | null {
+  const safeBest = Number.isFinite(bestBefore) && bestBefore > 0 ? bestBefore : 0;
+  if (safeBest <= 0) {
+    return null;
+  }
+  return formatScoreDiff(computeScoreDiff(score, safeBest));
+}
+
 /** オフセットとタイムスタンプから ShotRecord を生成するヘルパー。 */
 export function createShotRecord(
   index: number,

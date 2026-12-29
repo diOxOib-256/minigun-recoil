@@ -4,7 +4,7 @@ import HudOverlay from './components/HudOverlay.tsx';
 import RangeCanvas from './components/RangeCanvas.tsx';
 import ResultSummary from './components/ResultSummary.tsx';
 import { TUNING } from './config/tuning.ts';
-import { setMuted } from './engine/audioSynth.ts';
+import { setMuted, setVolume } from './engine/audioSynth.ts';
 import { formatScore } from './engine/scoringEngine.ts';
 import {
   clampCm360,
@@ -27,6 +27,12 @@ import {
   loadHighScores,
 } from './lib/highScoreStore.ts';
 import {
+  loadAudioSettings,
+  saveAudioSettings,
+} from './lib/audioStore.ts';
+import type { AudioSettings } from './lib/audioStore.ts';
+import type { HighScoreStore } from './types/scoreAttack.ts';
+import {
   loadSensitivitySettings,
   saveSensitivitySettings,
 } from './lib/sensitivityStore.ts';
@@ -37,7 +43,7 @@ import type {
   RunSummary,
 } from './types/scoreAttack.ts';
 
-export const APP_VERSION = 'v0.4.1';
+export const APP_VERSION = 'v0.5.0';
 
 type Phase = 'title' | 'playing' | 'result';
 
@@ -80,7 +86,6 @@ interface GameScreenProps {
   verticalFovDeg: number;
   muted: boolean;
   weaponRenderer?: WeaponRenderer;
-  onToggleMute: () => void;
   onTouchMultiplierChange: (value: number) => void;
   onBack: () => void;
   onRetry: () => void;
@@ -96,7 +101,6 @@ function GameScreen({
   verticalFovDeg,
   muted,
   weaponRenderer,
-  onToggleMute,
   onTouchMultiplierChange,
   onBack,
   onRetry,
@@ -114,6 +118,7 @@ function GameScreen({
     muted,
     seed,
     onFinish,
+    onEscapeRetry: onRetry,
   });
   const { snapshot } = game;
 
@@ -146,12 +151,13 @@ function GameScreen({
         remainingShots={snapshot.remainingShots}
         remainingSeconds={snapshot.remainingSeconds}
         heatRatio={snapshot.heatRatio}
-        muted={muted}
+        hasTriggered={snapshot.hasTriggered}
+        pointerLocked={snapshot.pointerLocked}
+        lockUnavailable={snapshot.lockUnavailable}
         shootingLocked={snapshot.shootingLocked}
         invalidated={snapshot.invalidated}
         pcCm360={pcCm360}
         touchMultiplier={touchMultiplier}
-        onToggleMute={onToggleMute}
         onTouchMultiplierChange={onTouchMultiplierChange}
         onBack={onBack}
         onRetry={onRetry}
@@ -270,7 +276,10 @@ export default function App({ weaponRenderer }: AppProps) {
   const [settings, setSettings] = useState<SensitivitySettings>(() =>
     loadSensitivitySettings(),
   );
-  const [muted, setMutedState] = useState(false);
+  const [audioSettings, setAudioSettings] = useState<AudioSettings>(() =>
+    loadAudioSettings(),
+  );
+  const [bestBeforeRun, setBestBeforeRun] = useState<HighScoreStore>({});
   const [runId, setRunId] = useState(0);
   const [summary, setSummary] = useState<RunSummary | null>(null);
   const [isNewBest, setIsNewBest] = useState(false);
@@ -279,6 +288,13 @@ export default function App({ weaponRenderer }: AppProps) {
   useEffect(() => {
     saveSensitivitySettings(settings);
   }, [settings]);
+
+  // 音設定は localStorage へ保存し、起動時・変更時にシンセへ反映する
+  useEffect(() => {
+    saveAudioSettings(audioSettings);
+    setVolume(audioSettings.volume);
+    setMuted(audioSettings.muted);
+  }, [audioSettings]);
 
   const resolvedPc = useMemo(
     () =>
@@ -296,11 +312,13 @@ export default function App({ weaponRenderer }: AppProps) {
     loadHighScores()[getHighScoreKey(mode, inputMethod)] ?? 0;
 
   const handleToggleMute = useCallback(() => {
-    setMutedState((prev) => {
-      const next = !prev;
-      setMuted(next);
-      return next;
-    });
+    setAudioSettings((prev) => ({ ...prev, muted: !prev.muted }));
+  }, []);
+
+  const handleVolumeChange = useCallback((volume: number) => {
+    if (Number.isFinite(volume)) {
+      setAudioSettings((prev) => ({ ...prev, volume }));
+    }
   }, []);
 
   const updateSettings = useCallback((patch: Partial<SensitivitySettings>) => {
@@ -353,6 +371,7 @@ export default function App({ weaponRenderer }: AppProps) {
   };
 
   const handleStart = useCallback(() => {
+    setBestBeforeRun(loadHighScores());
     setRunId((prev) => prev + 1);
     setSummary(null);
     setIsNewBest(false);
@@ -369,6 +388,7 @@ export default function App({ weaponRenderer }: AppProps) {
   );
 
   const handleRetry = useCallback(() => {
+    setBestBeforeRun(loadHighScores());
     setRunId((prev) => prev + 1);
     setSummary(null);
     setIsNewBest(false);
@@ -385,6 +405,10 @@ export default function App({ weaponRenderer }: AppProps) {
       <ResultSummary
         summary={summary}
         isNewBest={isNewBest}
+        previousBest={
+          bestBeforeRun[getHighScoreKey(summary.mode, summary.inputMethod)] ??
+          0
+        }
         onRetry={handleRetry}
         onTitle={handleBackToTitle}
       />
@@ -401,9 +425,8 @@ export default function App({ weaponRenderer }: AppProps) {
         pcCm360={resolvedPc.cm360}
         touchMultiplier={settings.touchMultiplier}
         verticalFovDeg={settings.verticalFovDeg}
-        muted={muted}
+        muted={audioSettings.muted}
         weaponRenderer={weaponRenderer}
-        onToggleMute={handleToggleMute}
         onTouchMultiplierChange={handleTouchMultiplierChange}
         onBack={handleBackToTitle}
         onRetry={handleRetry}
@@ -416,9 +439,22 @@ export default function App({ weaponRenderer }: AppProps) {
   const currentGameSensitivity = settings.gameSensitivities[settings.gameId];
 
   return (
-    <main className="flex h-full flex-col items-center gap-3 overflow-x-hidden overflow-y-auto bg-slate-950 px-4 py-6 text-slate-100">
-      <p className="text-xs tracking-widest text-amber-400">{APP_VERSION}</p>
-      <h1 className="text-center text-3xl font-bold sm:text-4xl">
+    <main className="relative flex h-full flex-col items-center gap-3 overflow-x-hidden overflow-y-auto bg-slate-950 px-4 py-6 text-slate-100">
+      {/* 照準モチーフ（装飾） */}
+      <svg
+        aria-hidden="true"
+        className="pointer-events-none absolute left-1/2 top-16 h-72 w-72 -translate-x-1/2 text-slate-700/40 sm:h-96 sm:w-96"
+        viewBox="0 0 100 100"
+        fill="none"
+        stroke="currentColor"
+      >
+        <circle cx="50" cy="50" r="46" strokeWidth="0.6" />
+        <circle cx="50" cy="50" r="30" strokeWidth="0.4" />
+        <circle cx="50" cy="50" r="14" strokeWidth="0.4" />
+        <path d="M50 0v18M50 82v18M0 50h18M82 50h18" strokeWidth="0.8" />
+      </svg>
+      <p className="relative text-xs tracking-widest text-amber-400">{APP_VERSION}</p>
+      <h1 className="relative text-center text-3xl font-bold tracking-wide sm:text-4xl">
         ミニガン反動制御
       </h1>
 
@@ -607,6 +643,34 @@ export default function App({ weaponRenderer }: AppProps) {
         )}
 
         <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
+          <span>音量</span>
+          <input
+            type="range"
+            className="w-32 accent-amber-400 sm:w-36"
+            aria-label="音量"
+            min={TUNING.audio.volumeMin}
+            max={TUNING.audio.volumeMax}
+            step={TUNING.audio.volumeStep}
+            value={audioSettings.volume}
+            onChange={(event) => {
+              handleVolumeChange(Number.parseFloat(event.target.value));
+            }}
+          />
+          <span className="tabular-nums">
+            {Math.round(audioSettings.volume * 100)}%
+          </span>
+        </label>
+        <button
+          type="button"
+          className="w-fit rounded-md bg-slate-800 px-3 py-1 text-sm text-slate-100"
+          aria-label={audioSettings.muted ? '音声オン' : 'ミュート'}
+          aria-pressed={audioSettings.muted}
+          onClick={handleToggleMute}
+        >
+          {audioSettings.muted ? '音OFF' : '音ON'}
+        </button>
+
+        <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
           <span>垂直FOV (°)</span>
           <input
             type="range"
@@ -627,9 +691,15 @@ export default function App({ weaponRenderer }: AppProps) {
         </label>
       </section>
 
-      <p className="text-sm tabular-nums text-slate-300" aria-label="ベストスコア">
-        ベスト {formatScore(bestScore)}
-      </p>
+      <div className="relative flex flex-col items-center">
+        <span className="text-xs tracking-widest text-slate-400">BEST</span>
+        <p
+          className="font-mono text-3xl font-bold tabular-nums text-slate-50 sm:text-4xl"
+          aria-label={`ベストスコア ${formatScore(bestScore)}`}
+        >
+          {formatScore(bestScore)}
+        </p>
+      </div>
 
       <button
         type="button"

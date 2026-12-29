@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { TUNING } from '../config/tuning.ts';
-import { formatScore } from '../engine/scoringEngine.ts';
+import { formatScore, getBestDiffLabel } from '../engine/scoringEngine.ts';
 import type { RunSummary } from '../types/scoreAttack.ts';
 
 export interface ResultSummaryProps {
   summary: RunSummary;
   isNewBest: boolean;
+  /** ラン前のベストスコア（差分表示用）。省略時は差分を表示しない */
+  previousBest?: number;
   onRetry: () => void;
   onTitle: () => void;
 }
@@ -30,6 +32,7 @@ function clampToView(x: number, y: number): { cx: number; cy: number } {
 export default function ResultSummary({
   summary,
   isNewBest,
+  previousBest,
   onRetry,
   onTitle,
 }: ResultSummaryProps) {
@@ -80,19 +83,61 @@ export default function ResultSummary({
     }
   };
 
+  const diffLabel =
+    previousBest !== undefined
+      ? getBestDiffLabel(summary.totalScore, previousBest)
+      : null;
+
   return (
-    <main className="flex min-h-full flex-col items-center justify-center gap-3 bg-slate-950 px-4 py-6 text-slate-100">
-      <div className="flex items-center gap-2">
-        <p
-          className="text-3xl font-bold tabular-nums sm:text-4xl"
-          aria-label={`スコア ${formatScore(summary.totalScore)}`}
-        >
-          {formatScore(summary.totalScore)}
-        </p>
-        {isNewBest ? (
-          <span className="rounded-md bg-amber-400 px-2 py-0.5 text-xs font-bold text-slate-950">
-            NEW BEST
-          </span>
+    <main className="relative flex min-h-full flex-col items-center justify-center gap-4 overflow-x-hidden bg-slate-950 px-4 py-6 text-slate-100">
+      {/* 照準モチーフ（装飾） */}
+      <svg
+        aria-hidden="true"
+        className="pointer-events-none absolute left-1/2 top-10 h-64 w-64 -translate-x-1/2 text-slate-700/40 sm:h-80 sm:w-80"
+        viewBox="0 0 100 100"
+        fill="none"
+        stroke="currentColor"
+      >
+        <circle cx="50" cy="50" r="46" strokeWidth="0.7" />
+        <circle cx="50" cy="50" r="30" strokeWidth="0.5" />
+        <path d="M50 0v18M50 82v18M0 50h18M82 50h18" strokeWidth="1" />
+      </svg>
+
+      <div className="relative flex flex-col items-center gap-1">
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <p
+            className="font-mono text-4xl font-bold tabular-nums tracking-tight text-slate-50 sm:text-5xl"
+            aria-label={`スコア ${formatScore(summary.totalScore)}`}
+          >
+            {formatScore(summary.totalScore)}
+          </p>
+          {isNewBest ? (
+            <span className="rounded-md bg-amber-400 px-2 py-0.5 text-xs font-bold text-slate-950">
+              NEW BEST
+            </span>
+          ) : null}
+        </div>
+        {diffLabel ? (
+          <p
+            className={`font-mono text-sm font-bold tabular-nums ${
+              isNewBest || diffLabel.startsWith('+')
+                ? 'text-emerald-300'
+                : diffLabel.startsWith('-')
+                  ? 'text-red-300'
+                  : 'text-slate-300'
+            }`}
+            aria-label={`ベストとの差 ${diffLabel}`}
+          >
+            {diffLabel}
+          </p>
+        ) : null}
+        {previousBest !== undefined && (isNewBest || previousBest > 0) ? (
+          <p
+            className="font-mono text-xs tabular-nums text-slate-400"
+            aria-label={`ベスト ${formatScore(isNewBest ? summary.totalScore : previousBest)}`}
+          >
+            BEST {formatScore(isNewBest ? summary.totalScore : previousBest)}
+          </p>
         ) : null}
       </div>
 

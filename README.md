@@ -1,4 +1,4 @@
-# ミニガン反動制御 (`v0.4.1`)
+# ミニガン反動制御 (`v0.5.0`)
 
 精密スコアアタックゲーム。ミニガンの反動（上方向リフト＋左右スウェイ＋ヒート増幅）を
 ドラッグ／マウス移動で打ち消しながら、的中央を狙い続けて累計スコアを競います。
@@ -41,7 +41,7 @@ npx vite preview --port 4173
 | `TUNING.heat` | 1発の加熱量、冷却速度、オーバーヒート閾値 |
 | `TUNING.input` | 感度範囲・刻み、マウス／タッチの基本スケール |
 | `TUNING.particles` | 着弾痕・薬莢パーティクルの最大数、マズルフラッシュ表示時間 |
-| `TUNING.audio` | マスター音量の既定値 |
+| `TUNING.audio` | マスター音量の既定値・範囲・刻み（音設定は `src/lib/audioStore.ts` が localStorage `minigun-recoil:audio-settings` へ保存） |
 
 純粋エンジン（スコア計算・反動パターン・合成音）は `src/engine/` にあり、
 ゲームループ（`src/hooks/useGameLoop.ts`）はこれらを組み合わせて使います。
@@ -68,6 +68,13 @@ npx vite preview --port 4173
 - 設定は `src/lib/sensitivityStore.ts` が localStorage
   （キー `minigun-recoil:sensitivity-settings`）へ保存し、次回起動時に復元します
   （破損 JSON 時は既定値へフォールバック）。
+
+## v0.5.0 の主な変更
+
+- タイトル／リザルト画面を射撃場風に刷新（照準モチーフ、大きく等幅表示のスコア、ベストとの差分表示）。
+- Esc は確認なしで直リトライ（Pointer Lock 解除が先行するケースも含む。途中スコアは保存されません）。
+- 音量・ミュートはタイトル画面で設定し、localStorage に保存されます（プレイ中HUDには置きません）。
+- スタート時に Pointer Lock へ入り、撃ち始める前から視点移動できます（ロック不可時はフリー入力へ自動フォールバック）。
 
 ## v0.4.1 の主な変更
 

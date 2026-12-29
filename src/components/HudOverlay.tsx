@@ -11,7 +11,12 @@ export interface HudOverlayProps {
   remainingShots: number;
   remainingSeconds: number;
   heatRatio: number;
-  muted: boolean;
+  /** 撃ち始め済みか（未発射時の案内表示用） */
+  hasTriggered?: boolean;
+  /** Pointer Lock 中か */
+  pointerLocked?: boolean;
+  /** Pointer Lock 不可環境か（フリーフォールバック案内用） */
+  lockUnavailable?: boolean;
   /** 撃ち始めて終局まで止められない状態 */
   shootingLocked?: boolean;
   /** 意図しない中断で無効化された状態 */
@@ -20,7 +25,6 @@ export interface HudOverlayProps {
   pcCm360: number;
   /** スマホ倍率。タッチ入力時のみスライダー表示 */
   touchMultiplier: number;
-  onToggleMute: () => void;
   onTouchMultiplierChange: (value: number) => void;
   onBack: () => void;
   onRetry: () => void;
@@ -38,12 +42,13 @@ export default function HudOverlay({
   remainingShots,
   remainingSeconds,
   heatRatio,
-  muted,
+  hasTriggered = false,
+  pointerLocked = false,
+  lockUnavailable = false,
   shootingLocked = false,
   invalidated = false,
   pcCm360,
   touchMultiplier,
-  onToggleMute,
   onTouchMultiplierChange,
   onBack,
   onRetry,
@@ -114,16 +119,6 @@ export default function HudOverlay({
           >
             リトライ
           </button>
-          <button
-            type="button"
-            className="rounded-md bg-slate-800/90 px-2 py-1 text-xs text-slate-100"
-            aria-label={muted ? '音声オン' : 'ミュート'}
-            aria-pressed={muted}
-            onClick={onToggleMute}
-            onPointerDown={stopPropagation}
-          >
-            {muted ? '音OFF' : '音ON'}
-          </button>
         </div>
       </div>
 
@@ -147,8 +142,8 @@ export default function HudOverlay({
             中断のため無効
           </span>
         ) : shootingLocked ? (
-          <span className="text-xs text-amber-300" aria-label="撃ち切るまで止まれません。やめる場合はリセットで最初から">
-            リセットで最初から
+          <span className="text-xs text-amber-300" aria-label="Escでリトライ">
+            Escでリトライ
           </span>
         ) : null}
         {isTouch ? (
@@ -176,6 +171,18 @@ export default function HudOverlay({
           </span>
         )}
       </div>
+
+      {!hasTriggered && !invalidated ? (
+        <div className="mt-8 flex justify-center sm:mt-12" aria-live="polite">
+          <span className="rounded-md bg-slate-950/70 px-3 py-1.5 text-sm font-bold text-amber-300">
+            {isTouch
+              ? 'タッチで発射開始'
+              : inputMethod === 'MOUSE_LOCK' && !pointerLocked && !lockUnavailable
+                ? 'クリックでロック'
+                : 'クリックで発射'}
+          </span>
+        </div>
+      ) : null}
     </div>
   );
 }

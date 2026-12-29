@@ -83,6 +83,10 @@ export interface GameSimState {
   invalidated: boolean;
   lastScore: number | null;
   totalScore: number;
+  /** Pointer Lock 中か（HUD 案内用） */
+  pointerLocked: boolean;
+  /** requestPointerLock が存在しない等でロック不可が確定したか（フォールバック表示用） */
+  lockUnavailable: boolean;
   shots: ShotRecord[];
   impacts: ImpactParticle[];
   shells: ShellParticle[];
@@ -108,6 +112,12 @@ export interface GameSnapshot {
   shootingLocked: boolean;
   /** 意図しない中断で無効化された状態（HUD表示用） */
   invalidated: boolean;
+  /** 撃ち始め済みか（発射案内表示用） */
+  hasTriggered: boolean;
+  /** Pointer Lock 中か（発射案内表示用） */
+  pointerLocked: boolean;
+  /** Pointer Lock 不可環境で MOUSE_FREE へ確定フォールバックしたか */
+  lockUnavailable: boolean;
 }
 
 /** 射撃継続ロックの対象となる最小状態 */
@@ -183,6 +193,50 @@ export function shouldInvalidateOnPointerCancel(
   return activePointerId === null || activePointerId === eventPointerId;
 }
 
+/** Esc 直リトライ可否: プレイ中（準備中・発射中・無効化後）のみ。終了済みは対象外。 */
+export function shouldRetryOnEscape(sim: { finished: boolean }): boolean {
+  return !sim.finished;
+}
+
+/**
+ * Pointer Lock 解除（Esc でブラウザが先に解除するケース）を直リトライすべきか。
+ * 意図的解除（終局・破棄）・終了済み・リトライ済み・ロック中でなかった場合は対象外。
+ */
+export function shouldRetryOnPointerLockExit(state: {
+  wasLocked: boolean;
+  finished: boolean;
+  intentionalExit: boolean;
+  alreadyRetried: boolean;
+}): boolean {
+  return (
+    state.wasLocked &&
+    !state.finished &&
+    !state.intentionalExit &&
+    !state.alreadyRetried
+  );
+}
+
+/**
+ * pointerdown の動作: マウスロック希望かつ未ロックかつロック可能ならロック取得のみ
+ * （そのクリックでは発射しない）。それ以外（ロック中・ロック不可・他入力）は発射。
+ */
+export function pointerDownActionFor(state: {
+  desiredInputMethod: InputMethod;
+  pointerType: string;
+  pointerLocked: boolean;
+  lockUnavailable: boolean;
+}): 'request-lock' | 'trigger' {
+  if (
+    state.desiredInputMethod === 'MOUSE_LOCK' &&
+    state.pointerType === 'mouse' &&
+    !state.pointerLocked &&
+    !state.lockUnavailable
+  ) {
+    return 'request-lock';
+  }
+  return 'trigger';
+}
+
 export interface UseGameLoopOptions {
   mode: GameMode;
   inputMethod: InputMethod;
@@ -195,6 +249,8 @@ export interface UseGameLoopOptions {
   muted: boolean;
   seed: number;
   onFinish: (summary: RunSummary, isNewBest: boolean) => void;
+  /** Esc 押下（keydown / Pointer Lock解除）で確認なしにランを破棄してリトライする */
+  onEscapeRetry?: () => void;
 }
 
 export interface UseGameLoopReturn {
@@ -261,10 +317,13 @@ function toSnapshot(sim: GameSimState): GameSnapshot {
     finished: sim.finished,
     shootingLocked: isShootingLocked(sim),
     invalidated: sim.invalidated,
+    hasTriggered: sim.hasTriggered,
+    pointerLocked: sim.pointerLocked,
+    lockUnavailable: sim.lockUnavailable,
   };
 }
 
-function createInitialSim(options: UseGameLoopOptions): GameSimState {
+export function createInitialSim(options: UseGameLoopOptions): GameSimState {
   return {
     mode: options.mode,
     effectiveInputMethod: options.inputMethod,
@@ -288,6 +347,8 @@ function createInitialSim(options: UseGameLoopOptions): GameSimState {
     invalidated: false,
     lastScore: null,
     totalScore: 0,
+    pointerLocked: false,
+    lockUnavailable: false,
     shots: [],
     impacts: [],
     shells: [],
@@ -331,6 +392,10 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
   const particleSeqRef = useRef(0);
   const lockRequestedRef = useRef(false);
   const lockActiveRef = useRef(false);
+  const intentionalUnlockRef = useRef(false);
+  const escapeRetryDoneRef = useRef(false);
+  const onEscapeRetryRef = useRef(options.onEscapeRetry);
+  onEscapeRetryRef.current = options.onEscapeRetry;
 
   // ミュート同期
   useEffect(() => {
@@ -353,6 +418,7 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
       sim.effectiveInputMethod = 'MOUSE_FREE';
     }
     lockActiveRef.current = false;
+    sim.pointerLocked = false;
     lastPosRef.current = null;
     setSnapshot(toSnapshot(sim));
   }, []);
@@ -378,6 +444,7 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
         document.pointerLockElement === el &&
         typeof document.exitPointerLock === 'function'
       ) {
+        intentionalUnlockRef.current = true;
         document.exitPointerLock();
       }
     } catch {
@@ -388,6 +455,10 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
   const tryRequestPointerLock = useCallback(() => {
     const el = surfaceRef.current;
     if (!el || typeof el.requestPointerLock !== 'function') {
+      const sim = simRef.current;
+      if (sim) {
+        sim.lockUnavailable = true;
+      }
       fallbackToFree();
       return;
     }
@@ -405,6 +476,29 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
     }
   }, [fallbackToFree]);
 
+  /** Esc による直リトライ（重複発火を1回に抑制し、途中スコアは保存しない） */
+  const retryOnEscape = useCallback(() => {
+    const sim = simRef.current;
+    if (!sim || escapeRetryDoneRef.current || !shouldRetryOnEscape(sim)) {
+      return;
+    }
+    escapeRetryDoneRef.current = true;
+    intentionalUnlockRef.current = true;
+    sim.triggerDown = false;
+    sim.fireAccumulator = 0;
+    exitPointerLockIfHeld();
+    onEscapeRetryRef.current?.();
+  }, [exitPointerLockIfHeld]);
+
+  // スタート時点（マウント時）で Pointer Lock に入る。失敗時は自動でフリーへフォールバック
+  useEffect(() => {
+    if (options.inputMethod === 'MOUSE_LOCK') {
+      tryRequestPointerLock();
+    }
+    // マウント時のみ（設定はラン生成時に固定）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Pointer Lock の拒否・解除を自動フォールバック
   useEffect(() => {
     if (typeof document === 'undefined') {
@@ -412,15 +506,40 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
     }
     const handleChange = (): void => {
       const el = surfaceRef.current;
+      const sim = simRef.current;
       if (el && document.pointerLockElement === el) {
         lockActiveRef.current = true;
+        // 再ロック時は前回の意図的解除／リトライ抑制を解除する
+        intentionalUnlockRef.current = false;
+        escapeRetryDoneRef.current = false;
+        if (sim) {
+          sim.pointerLocked = true;
+          setSnapshot(toSnapshot(sim));
+        }
         return;
       }
       if (lockActiveRef.current) {
         lockActiveRef.current = false;
-        // ロック中だったランの解除は意図しない中断として無効化する
-        // （初期リクエスト失敗時は lockActive が立たないため無効化しない）
-        invalidateIfActive();
+        if (sim) {
+          sim.pointerLocked = false;
+        }
+        // Esc でブラウザが先にロック解除するケース: 確認なしで直リトライ
+        // （終局等の意図的解除は retryOnEscape / finishRun 側で除外済み）
+        if (
+          sim &&
+          shouldRetryOnPointerLockExit({
+            wasLocked: true,
+            finished: sim.finished,
+            intentionalExit: intentionalUnlockRef.current,
+            alreadyRetried: escapeRetryDoneRef.current,
+          })
+        ) {
+          retryOnEscape();
+          return;
+        }
+        if (!intentionalUnlockRef.current) {
+          invalidateIfActive();
+        }
         fallbackToFree();
       }
     };
@@ -435,7 +554,26 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
       document.removeEventListener('pointerlockchange', handleChange);
       document.removeEventListener('pointerlockerror', handleError);
     };
-  }, [fallbackToFree, invalidateIfActive]);
+  }, [fallbackToFree, invalidateIfActive, retryOnEscape]);
+
+  // Esc キー（ロック外・キーイベントが届く環境）で直リトライ。
+  // Pointer Lock 中はブラウザが先に解除しこちらの keydown が来ない場合があるため、
+  // そのケースは pointerlockchange 側で処理する（二重発火は retryOnEscape で抑制）。
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return undefined;
+    }
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || event.repeat) {
+        return;
+      }
+      retryOnEscape();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [retryOnEscape]);
 
   // タブ非表示・ウィンドウblurによる中断は進行中のランを無効化する
   useEffect(() => {
@@ -786,11 +924,24 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
           // キャプチャ不可でもドラッグは継続する
         }
       }
-      if (
-        sim.effectiveInputMethod === 'MOUSE_LOCK' &&
-        event.pointerType === 'mouse'
-      ) {
+      const action = pointerDownActionFor({
+        desiredInputMethod: settingsRef.current.inputMethod,
+        pointerType: event.pointerType,
+        pointerLocked:
+          typeof document !== 'undefined' &&
+          surfaceRef.current !== null &&
+          document.pointerLockElement === surfaceRef.current,
+        lockUnavailable: sim.lockUnavailable,
+      });
+      if (action === 'request-lock') {
+        // ロック取得のためのクリックでは発射せず、視点ロック後に次クリックで発射する
         tryRequestPointerLock();
+        // requestPointerLock が存在しない環境では tryRequestPointerLock 内で
+        // フリーへ確定フォールバックするため、その場合はこのクリックで発射する
+        if (simRef.current?.lockUnavailable) {
+          triggerPress();
+        }
+        return;
       }
       triggerPress();
     },

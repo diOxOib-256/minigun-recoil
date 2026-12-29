@@ -7,13 +7,16 @@ import {
   playOverheat,
   playShot,
   playSpinUp,
+  getVolume,
   setMuted,
+  setVolume,
   unlockAudio,
 } from './audioSynth.ts';
 
 describe('audioSynth（AudioContext 非対応環境での安全性）', () => {
   afterEach(() => {
     setMuted(false);
+    setVolume(0.35);
   });
 
   it('unlockAudio は AudioContext が無くても例外なく false を返す', () => {
@@ -318,5 +321,33 @@ describe('playHit（Web Audio モックによる距離連動の発振確認）',
     expect(() => synth.playHit(true)).not.toThrow();
     expect(context.oscillators[0]?.frequency.value).toBeCloseTo(1760);
     expect(context.filters[0]?.frequency.value).toBeGreaterThan(7500);
+  });
+});
+
+describe('音量設定（setVolume / getVolume）', () => {
+  afterEach(() => {
+    setMuted(false);
+    setVolume(0.35);
+  });
+
+  it('0〜1へクランプし、非有限値は無視する', () => {
+    const synth = new MinigunAudioSynth();
+    synth.setVolume(0.8);
+    expect(synth.getVolume()).toBe(0.8);
+    synth.setVolume(2);
+    expect(synth.getVolume()).toBe(1);
+    synth.setVolume(-1);
+    expect(synth.getVolume()).toBe(0);
+    synth.setVolume(Number.NaN);
+    expect(synth.getVolume()).toBe(0);
+  });
+
+  it('シングルトン経由でも反映され、resetForTest で既定へ戻る', () => {
+    setVolume(0.6);
+    expect(getVolume()).toBe(0.6);
+    const synth = new MinigunAudioSynth();
+    synth.resetForTest();
+    expect(synth.getVolume()).toBeCloseTo(0.35);
+    expect(synth.isMuted()).toBe(false);
   });
 });

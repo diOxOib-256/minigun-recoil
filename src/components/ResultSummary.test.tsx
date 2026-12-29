@@ -102,3 +102,51 @@ describe('ResultSummary', () => {
     expect(onTitle).toHaveBeenCalledOnce();
   });
 });
+
+describe('ResultSummary ベスト差分表示', () => {
+  it('ベスト未満なら負の差分とBESTを表示する', () => {
+    const summary = makeSummary();
+    render(
+      <ResultSummary
+        summary={summary}
+        isNewBest={false}
+        previousBest={summary.totalScore + 100}
+        onRetry={vi.fn()}
+        onTitle={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('-100.000')).toBeInTheDocument();
+    expect(
+      screen.getByLabelText(
+        `ベスト ${(summary.totalScore + 100).toFixed(3)}`,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('新ベストならNEW BESTと正の差分、BESTは新スコアを表示する', () => {
+    const summary = makeSummary();
+    render(
+      <ResultSummary
+        summary={summary}
+        isNewBest
+        previousBest={Math.max(0, summary.totalScore - 50)}
+        onRetry={vi.fn()}
+        onTitle={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('NEW BEST')).toBeInTheDocument();
+    expect(screen.getByText('+50.000')).toBeInTheDocument();
+  });
+
+  it('previousBest省略時は差分を表示しない', () => {
+    render(
+      <ResultSummary
+        summary={makeSummary()}
+        isNewBest={false}
+        onRetry={vi.fn()}
+        onTitle={vi.fn()}
+      />,
+    );
+    expect(screen.queryByLabelText(/^ベストとの差/)).not.toBeInTheDocument();
+  });
+});

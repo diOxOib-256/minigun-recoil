@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import { vi } from 'vitest';
 import { beforeEach, describe, expect, it } from 'vitest';
 import App, { APP_VERSION } from './App.tsx';
 import {
@@ -6,25 +7,30 @@ import {
   HIGH_SCORE_STORAGE_KEY,
 } from './lib/highScoreStore.ts';
 import {
+  AUDIO_STORAGE_KEY,
+  clearAudioSettings,
+} from './lib/audioStore.ts';
+import {
   clearSensitivitySettings,
   loadSensitivitySettings,
   SENSITIVITY_STORAGE_KEY,
 } from './lib/sensitivityStore.ts';
 
-describe('App (v0.4.1)', () => {
+describe('App (v0.5.0)', () => {
   beforeEach(() => {
     clearHighScores();
     clearSensitivitySettings();
+    clearAudioSettings();
   });
 
-  it('APP_VERSION は v0.4.1', () => {
-    expect(APP_VERSION).toBe('v0.4.1');
+  it('APP_VERSION は v0.5.0', () => {
+    expect(APP_VERSION).toBe('v0.5.0');
   });
 
   it('タイトルとバージョン、モード/入力方式選択肢を表示する', () => {
     render(<App />);
     expect(screen.getByText('ミニガン反動制御')).toBeInTheDocument();
-    expect(screen.getByText('v0.4.1')).toBeInTheDocument();
+    expect(screen.getByText('v0.5.0')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '100発' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '15秒' })).toBeInTheDocument();
     expect(
@@ -181,7 +187,7 @@ describe('App (v0.4.1)', () => {
     expect(screen.getByText(/1234\.567/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '15秒' }));
-    expect(screen.getByText(/ベスト 0\.000/)).toBeInTheDocument();
+    expect(screen.getByLabelText('ベストスコア 0.000')).toBeInTheDocument();
   });
 
   it('スタートでプレイ画面（HUD・Canvas）を表示する', () => {
@@ -216,5 +222,95 @@ describe('App (v0.4.1)', () => {
     expect(
       screen.getByRole('button', { name: 'スタート' }),
     ).toBeInTheDocument();
+  });
+
+  it('音量・ミュートはタイトル画面にあり localStorage へ保存・復元される', () => {
+    render(<App />);
+    const volume = screen.getByLabelText('音量') as HTMLInputElement;
+    expect(volume.value).toBe('0.35');
+    fireEvent.change(volume, { target: { value: '0.8' } });
+    fireEvent.click(screen.getByRole('button', { name: 'ミュート' }));
+
+    const saved = JSON.parse(
+      localStorage.getItem(AUDIO_STORAGE_KEY) ?? '{}',
+    ) as Record<string, unknown>;
+    expect(saved.volume).toBe(0.8);
+    expect(saved.muted).toBe(true);
+  });
+
+  it('保存済み音設定を起動時に復元する', () => {
+    localStorage.setItem(
+      AUDIO_STORAGE_KEY,
+      JSON.stringify({ volume: 0.65, muted: true }),
+    );
+    render(<App />);
+    expect((screen.getByLabelText('音量') as HTMLInputElement).value).toBe(
+      '0.65',
+    );
+    expect(screen.getByRole('button', { name: '音声オン' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
+
+  it('プレイ中HUDに音設定はなく、未発射案内と発射後のEsc案内が出る', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'マウスフリー' }));
+    fireEvent.click(screen.getByRole('button', { name: 'スタート' }));
+
+    expect(screen.queryByRole('button', { name: 'ミュート' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '音声オン' })).not.toBeInTheDocument();
+    expect(screen.getByText('クリックで発射')).toBeInTheDocument();
+
+    fireEvent.pointerDown(screen.getByLabelText('ゲーム画面'));
+    expect(screen.queryByText('クリックで発射')).not.toBeInTheDocument();
+    expect(screen.getByText('Escでリトライ')).toBeInTheDocument();
+  });
+
+  it('プレイ中にEscを押すと確認なしで最初からやり直し、スコアは保存されない', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'マウスフリー' }));
+    fireEvent.click(screen.getByRole('button', { name: 'スタート' }));
+    fireEvent.pointerDown(screen.getByLabelText('ゲーム画面'));
+    expect(screen.getByText('Escでリトライ')).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    // 新ラン: 発射案内が戻り、スコア表示 0.000、ハイスコア未保存
+    expect(screen.getByText('クリックで発射')).toBeInTheDocument();
+    expect(screen.queryByText('Escでリトライ')).not.toBeInTheDocument();
+    expect(localStorage.getItem(HIGH_SCORE_STORAGE_KEY)).toBeNull();
+  });
+
+  it('タイトル画面ではEscを押しても誤動作しない', () => {
+    render(<App />);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(
+      screen.getByRole('button', { name: 'スタート' }),
+    ).toBeInTheDocument();
+  });
+
+  it('スタート時にPointer Lockを取得しようとする', () => {
+    const requestPointerLock = vi.fn();
+    const proto = HTMLElement.prototype as HTMLElement & {
+      requestPointerLock?: unknown;
+    };
+    const original = proto.requestPointerLock;
+    proto.requestPointerLock = requestPointerLock;
+    try {
+      render(<App />);
+      fireEvent.click(screen.getByRole('button', { name: 'スタート' }));
+      expect(requestPointerLock).toHaveBeenCalled();
+      expect(screen.getByText('クリックでロック')).toBeInTheDocument();
+    } finally {
+      proto.requestPointerLock = original;
+    }
+  });
+
+  it('タッチ開始時はタッチで発射開始の案内が出る', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'タッチ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'スタート' }));
+    expect(screen.getByText('タッチで発射開始')).toBeInTheDocument();
   });
 });
