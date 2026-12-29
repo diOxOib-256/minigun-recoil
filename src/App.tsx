@@ -31,7 +31,6 @@ import {
   saveAudioSettings,
 } from './lib/audioStore.ts';
 import type { AudioSettings } from './lib/audioStore.ts';
-import type { HighScoreStore } from './types/scoreAttack.ts';
 import {
   loadSensitivitySettings,
   saveSensitivitySettings,
@@ -39,6 +38,7 @@ import {
 import type { SensitivitySettings } from './lib/sensitivityStore.ts';
 import type {
   GameMode,
+  HighScoreStore,
   InputMethod,
   RunSummary,
 } from './types/scoreAttack.ts';

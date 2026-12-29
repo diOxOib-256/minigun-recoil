@@ -237,6 +237,45 @@ export function pointerDownActionFor(state: {
   return 'trigger';
 }
 
+/** ロック要求失敗時の扱い。自動要求（ジェスチャーなし）の失敗では入力区分を維持する。 */
+export type LockRequestFailureOutcome = 'fallback-free' | 'keep-lock';
+
+/**
+ * ロック要求失敗の適用:
+ * - requestPointerLock API 非対応: ロック不可を確定しフリーへフォールバック
+ * - 実クリックからの明示的要求の失敗: フリーへフォールバック
+ * - 自動要求（マウント時・ジェスチャーなし）の失敗: MOUSE_LOCK のまま維持し
+ *   「クリックでロック」導線を出す（区分混在と再ロック不能を防ぐ）
+ */
+export function applyLockRequestFailure(
+  sim: Pick<GameSimState, 'effectiveInputMethod' | 'lockUnavailable'>,
+  failure: { fromUserClick: boolean; apiAvailable: boolean },
+): LockRequestFailureOutcome {
+  if (!failure.apiAvailable) {
+    sim.lockUnavailable = true;
+    sim.effectiveInputMethod = 'MOUSE_FREE';
+    return 'fallback-free';
+  }
+  if (failure.fromUserClick) {
+    // フリー確定後に次クリックがロック再試行で止まらないようロック不可を明示する
+    sim.lockUnavailable = true;
+    sim.effectiveInputMethod = 'MOUSE_FREE';
+    return 'fallback-free';
+  }
+  return 'keep-lock';
+}
+
+/** ロック成功時の適用: 希望入力がマウスロックなら区分を MOUSE_LOCK へ復元する（防御）。 */
+export function applyLockAcquired(
+  sim: Pick<GameSimState, 'effectiveInputMethod' | 'pointerLocked'>,
+  desiredInputMethod: InputMethod,
+): void {
+  if (desiredInputMethod === 'MOUSE_LOCK') {
+    sim.effectiveInputMethod = 'MOUSE_LOCK';
+  }
+  sim.pointerLocked = true;
+}
+
 export interface UseGameLoopOptions {
   mode: GameMode;
   inputMethod: InputMethod;
@@ -391,6 +430,8 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
   const activePointerIdRef = useRef<number | null>(null);
   const particleSeqRef = useRef(0);
   const lockRequestedRef = useRef(false);
+  const lockRequestFromClickRef = useRef(false);
+  const lockRequestSeqRef = useRef(0);
   const lockActiveRef = useRef(false);
   const intentionalUnlockRef = useRef(false);
   const escapeRetryDoneRef = useRef(false);
@@ -452,29 +493,57 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
     }
   }, []);
 
-  const tryRequestPointerLock = useCallback(() => {
-    const el = surfaceRef.current;
-    if (!el || typeof el.requestPointerLock !== 'function') {
+  /** ロック要求失敗を種類別に処理する（自動要求の失敗では区分を維持する） */
+  const handleLockRequestFailure = useCallback(
+    (fromUserClick: boolean, apiAvailable: boolean) => {
+      lockRequestedRef.current = false;
+      lockRequestFromClickRef.current = false;
       const sim = simRef.current;
-      if (sim) {
-        sim.lockUnavailable = true;
+      if (!sim || sim.finished) {
+        return;
       }
-      fallbackToFree();
-      return;
-    }
-    lockRequestedRef.current = true;
-    try {
-      const request = el.requestPointerLock as () => unknown;
-      const result: unknown = request.call(el);
-      if (result instanceof Promise) {
-        void result.catch(() => {
-          fallbackToFree();
-        });
+      const outcome = applyLockRequestFailure(sim, {
+        fromUserClick,
+        apiAvailable,
+      });
+      if (outcome === 'fallback-free') {
+        fallbackToFree();
+      } else {
+        // MOUSE_LOCK のまま維持（「クリックでロック」導線を表示）
+        setSnapshot(toSnapshot(sim));
       }
-    } catch {
-      fallbackToFree();
-    }
-  }, [fallbackToFree]);
+    },
+    [fallbackToFree],
+  );
+
+  const tryRequestPointerLock = useCallback(
+    (requestOptions?: { fromUserClick?: boolean }) => {
+      const fromUserClick = requestOptions?.fromUserClick ?? false;
+      const el = surfaceRef.current;
+      if (!el || typeof el.requestPointerLock !== 'function') {
+        handleLockRequestFailure(fromUserClick, false);
+        return;
+      }
+      lockRequestedRef.current = true;
+      lockRequestFromClickRef.current = fromUserClick;
+      const requestSeq = ++lockRequestSeqRef.current;
+      try {
+        const request = el.requestPointerLock as () => unknown;
+        const result: unknown = request.call(el);
+        if (result instanceof Promise) {
+          void result.catch(() => {
+            // 古い要求の遅延した拒否で新しい要求／ロック状態を壊さない
+            if (lockRequestSeqRef.current === requestSeq) {
+              handleLockRequestFailure(fromUserClick, true);
+            }
+          });
+        }
+      } catch {
+        handleLockRequestFailure(fromUserClick, true);
+      }
+    },
+    [handleLockRequestFailure],
+  );
 
   /** Esc による直リトライ（重複発火を1回に抑制し、途中スコアは保存しない） */
   const retryOnEscape = useCallback(() => {
@@ -490,7 +559,8 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
     onEscapeRetryRef.current?.();
   }, [exitPointerLockIfHeld]);
 
-  // スタート時点（マウント時）で Pointer Lock に入る。失敗時は自動でフリーへフォールバック
+  // スタート時点（マウント時）で Pointer Lock に入る。自動要求の失敗時は区分を維持し
+  // 「クリックでロック」導線を出す（ジェスチャーなし要求はブラウザに拒否されうるため）
   useEffect(() => {
     if (options.inputMethod === 'MOUSE_LOCK') {
       tryRequestPointerLock();
@@ -513,7 +583,7 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
         intentionalUnlockRef.current = false;
         escapeRetryDoneRef.current = false;
         if (sim) {
-          sim.pointerLocked = true;
+          applyLockAcquired(sim, settingsRef.current.inputMethod);
           setSnapshot(toSnapshot(sim));
         }
         return;
@@ -545,7 +615,7 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
     };
     const handleError = (): void => {
       if (lockRequestedRef.current) {
-        fallbackToFree();
+        handleLockRequestFailure(lockRequestFromClickRef.current, true);
       }
     };
     document.addEventListener('pointerlockchange', handleChange);
@@ -554,7 +624,7 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
       document.removeEventListener('pointerlockchange', handleChange);
       document.removeEventListener('pointerlockerror', handleError);
     };
-  }, [fallbackToFree, invalidateIfActive, retryOnEscape]);
+  }, [fallbackToFree, handleLockRequestFailure, invalidateIfActive, retryOnEscape]);
 
   // Esc キー（ロック外・キーイベントが届く環境）で直リトライ。
   // Pointer Lock 中はブラウザが先に解除しこちらの keydown が来ない場合があるため、
@@ -935,7 +1005,7 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
       });
       if (action === 'request-lock') {
         // ロック取得のためのクリックでは発射せず、視点ロック後に次クリックで発射する
-        tryRequestPointerLock();
+        tryRequestPointerLock({ fromUserClick: true });
         // requestPointerLock が存在しない環境では tryRequestPointerLock 内で
         // フリーへ確定フォールバックするため、その場合はこのクリックで発射する
         if (simRef.current?.lockUnavailable) {

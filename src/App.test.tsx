@@ -307,6 +307,62 @@ describe('App (v0.5.0)', () => {
     }
   });
 
+  it('Escリトライ相当の自動ロック失敗後も区分を維持しクリックで再ロックできる', async () => {
+    const proto = HTMLElement.prototype as HTMLElement & {
+      requestPointerLock?: unknown;
+    };
+    const original = proto.requestPointerLock;
+    // マウント時の自動要求は拒否される（ジェスチャーなし）
+    const requestPointerLock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('no gesture'))
+      .mockResolvedValue(undefined);
+    proto.requestPointerLock = requestPointerLock;
+    try {
+      render(<App />);
+      fireEvent.click(screen.getByRole('button', { name: 'スタート' }));
+      // 自動要求が拒否されても「クリックでロック」導線のまま（フリーへ落とさない）
+      expect(await screen.findByText('クリックでロック')).toBeInTheDocument();
+
+      const surface = screen.getByLabelText('ゲーム画面');
+      // jsdom の fireEvent.pointerDown では pointerType が渡らないため、
+      // ネイティブイベントに定義してマウスダウンを発火する
+      const mousePointerDown = (el: HTMLElement): void => {
+        const event = new Event('pointerdown', {
+          bubbles: true,
+          cancelable: true,
+        });
+        Object.defineProperties(event, {
+          pointerType: { value: 'mouse' },
+          pointerId: { value: 1 },
+          clientX: { value: 0 },
+          clientY: { value: 0 },
+        });
+        fireEvent(el, event);
+      };
+      // 次のクリックで再ロック要求（このクリックでは発射しない）
+      mousePointerDown(surface);
+      expect(requestPointerLock).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText('Escでリトライ')).not.toBeInTheDocument();
+
+      // ロック成立をシミュレートすると発射案内へ切り替わり、クリックで発射できる
+      Object.defineProperty(document, 'pointerLockElement', {
+        value: surface,
+        configurable: true,
+      });
+      fireEvent(document, new Event('pointerlockchange'));
+      expect(await screen.findByText('クリックで発射')).toBeInTheDocument();
+      mousePointerDown(surface);
+      expect(screen.getByText('Escでリトライ')).toBeInTheDocument();
+    } finally {
+      proto.requestPointerLock = original;
+      Object.defineProperty(document, 'pointerLockElement', {
+        value: null,
+        configurable: true,
+      });
+    }
+  });
+
   it('タッチ開始時はタッチで発射開始の案内が出る', () => {
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'タッチ' }));

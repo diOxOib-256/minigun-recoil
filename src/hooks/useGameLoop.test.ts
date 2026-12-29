@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   advanceRunClock,
+  applyLockAcquired,
+  applyLockRequestFailure,
   createInitialSim,
   invalidateRun,
   isShootingLocked,
@@ -232,5 +234,68 @@ describe('リトライ時の初期状態（スコア不正防止）', () => {
     expect(fresh.invalidated).toBe(false);
     expect(fresh.heatRatio).toBe(0);
     expect(fresh.elapsedSec).toBe(0);
+  });
+});
+
+describe('自動ロック要求失敗時の区分維持（監査MAJOR対応）', () => {
+  const lockSim = () => {
+    const sim = createInitialSim({
+      mode: 'BURST_100',
+      inputMethod: 'MOUSE_LOCK',
+      pcRadPerCount: 0.001,
+      touchMultiplier: 1,
+      verticalFovDeg: 60,
+      muted: false,
+      seed: 1,
+      onFinish: () => undefined,
+    });
+    return sim;
+  };
+
+  it('自動要求（ジェスチャーなし）の失敗では MOUSE_LOCK を維持する', () => {
+    const sim = lockSim();
+    const outcome = applyLockRequestFailure(sim, {
+      fromUserClick: false,
+      apiAvailable: true,
+    });
+    expect(outcome).toBe('keep-lock');
+    expect(sim.effectiveInputMethod).toBe('MOUSE_LOCK');
+    expect(sim.lockUnavailable).toBe(false);
+  });
+
+  it('実クリックからの要求失敗とAPI非対応時のみフリーへフォールバックする', () => {
+    const clicked = lockSim();
+    expect(
+      applyLockRequestFailure(clicked, {
+        fromUserClick: true,
+        apiAvailable: true,
+      }),
+    ).toBe('fallback-free');
+    expect(clicked.effectiveInputMethod).toBe('MOUSE_FREE');
+    expect(clicked.lockUnavailable).toBe(true);
+
+    const noApi = lockSim();
+    expect(
+      applyLockRequestFailure(noApi, {
+        fromUserClick: false,
+        apiAvailable: false,
+      }),
+    ).toBe('fallback-free');
+    expect(noApi.effectiveInputMethod).toBe('MOUSE_FREE');
+    expect(noApi.lockUnavailable).toBe(true);
+  });
+
+  it('失敗後にクリックで再ロックできたら MOUSE_LOCK へ復元される', () => {
+    const sim = lockSim();
+    // いったんフリーへ落ちた状態から再ロック成功
+    sim.effectiveInputMethod = 'MOUSE_FREE';
+    applyLockAcquired(sim, 'MOUSE_LOCK');
+    expect(sim.effectiveInputMethod).toBe('MOUSE_LOCK');
+    expect(sim.pointerLocked).toBe(true);
+    // マウスロック以外では区分を変えない
+    const touch = lockSim();
+    touch.effectiveInputMethod = 'TOUCH_DRAG';
+    applyLockAcquired(touch, 'TOUCH_DRAG');
+    expect(touch.effectiveInputMethod).toBe('TOUCH_DRAG');
   });
 });
