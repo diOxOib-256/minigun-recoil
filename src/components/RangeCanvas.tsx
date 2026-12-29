@@ -305,9 +305,11 @@ function drawScene(
       1,
     );
   }
+  // 天井照明の入れ子パネル: 外枠(2)と内枠(3)を別 layer にする。
+  // 同一 layer だと平均深度が pitch 符号で反転し内枠が外枠に塗り潰される点滅が起きる。
   for (const zc of [2.7, 4.7, 6.5]) {
     surface(quadOnCeiling(-1.15, 1.15, zc - 0.55, zc + 0.55, ceilY - 0.07), [150, 172, 198], 0.95, 2);
-    surface(quadOnCeiling(-0.9, 0.9, zc - 0.38, zc + 0.38, ceilY - 0.1), [196, 214, 230], 1, 2);
+    surface(quadOnCeiling(-0.9, 0.9, zc - 0.38, zc + 0.38, ceilY - 0.1), [196, 214, 230], 1, 3);
   }
 
   // --- 的スタンド（台座・支柱・斜材・横桟） ---
@@ -320,8 +322,10 @@ function drawScene(
     ],
     [74, 82, 98],
     1,
-    3,
+    4,
   );
+  // 横桟は支柱（layer 4）と別 layer 5。支柱前面の上端は横桟下端(0.62)に揃えて非重複とし、
+  // 同一 z 平面での重なりによる pitch 符号依存の点滅を防ぐ。
   surface(
     [
       { x: -0.5, y: 0.62, z: targetZ + 0.08 },
@@ -331,29 +335,29 @@ function drawScene(
     ],
     [70, 78, 94],
     1,
-    3,
+    5,
   );
   surface(
     [
       { x: -0.11, y: floorY, z: targetZ + 0.08 },
       { x: 0.11, y: floorY, z: targetZ + 0.08 },
-      { x: 0.11, y: 0.72, z: targetZ + 0.08 },
-      { x: -0.11, y: 0.72, z: targetZ + 0.08 },
+      { x: 0.11, y: 0.62, z: targetZ + 0.08 },
+      { x: -0.11, y: 0.62, z: targetZ + 0.08 },
     ],
     [88, 98, 116],
     1,
-    3,
+    4,
   );
   surface(
     [
       { x: 0.11, y: floorY, z: targetZ + 0.08 },
       { x: 0.11, y: floorY, z: targetZ + 0.2 },
-      { x: 0.11, y: 0.72, z: targetZ + 0.2 },
-      { x: 0.11, y: 0.72, z: targetZ + 0.08 },
+      { x: 0.11, y: 0.62, z: targetZ + 0.2 },
+      { x: 0.11, y: 0.62, z: targetZ + 0.08 },
     ],
     [56, 64, 80],
     1,
-    3,
+    4,
   );
   for (const side of [-1, 1] as const) {
     line(
@@ -364,7 +368,7 @@ function drawScene(
       [120, 132, 152],
       0.8,
       2,
-      3,
+      4,
     );
     line(
       [
@@ -374,19 +378,19 @@ function drawScene(
       [120, 132, 152],
       0.6,
       1.6,
-      3,
+      4,
     );
   }
 
   // --- 3D 的（同心円リング＋ブルズアイ） ---
   // 同心要素はカメラ側（-z）へ段階的にオフセットし、同一平面での深度競合を避ける。
   // 従来は全て同一面（中心十字は盤の裏側 +0.01）で、平均深度が浮動小数点誤差で
-  // 反転して模様が点滅していた。layer 4 内は深度（オフセット分だけ手前が後描き）
+  // 反転して模様が点滅していた。layer 6 内は深度（オフセット分だけ手前が後描き）
   // と挿入順で常に固定される。
   const discCenter: Vec3 = { ...target.center, z: targetZ };
   const ringCenter: Vec3 = { ...target.center, z: targetZ - 0.008 };
   const bullseyeCenter: Vec3 = { ...target.center, z: targetZ - 0.016 };
-  surface(circlePoints(discCenter, targetR), overheat ? [70, 22, 22] : [24, 33, 52], 0.97, 4);
+  surface(circlePoints(discCenter, targetR), overheat ? [70, 22, 22] : [24, 33, 52], 0.97, 6);
   for (const ratio of RING_RATIOS) {
     const isOuter = ratio === 1;
     const isInner = ratio === 0.2;
@@ -396,7 +400,7 @@ function drawScene(
       stroke: isInner ? [251, 191, 36] : [226, 232, 240],
       strokeAlpha: isInner ? 0.9 : 0.75,
       lineWidth: isOuter ? 2.2 : 1.4,
-      layer: 4,
+      layer: 6,
       order: items.length,
     });
   }
@@ -404,7 +408,7 @@ function drawScene(
     circlePoints(bullseyeCenter, targetR * TUNING.target.bullseyeRatio),
     [245, 158, 11],
     1,
-    4,
+    6,
   );
   const crossLen = targetR * 0.08;
   line(
@@ -415,7 +419,7 @@ function drawScene(
     [148, 163, 184],
     0.7,
     1,
-    4,
+    6,
   );
   line(
     [
@@ -425,14 +429,15 @@ function drawScene(
     [148, 163, 184],
     0.7,
     1,
-    4,
+    6,
   );
 
   // --- 描画順を固定して描画 ---
   // 以前は平均深度のみでソートしており、同心要素（的のリング群・天井照明の入れ子）
   // や大きな面上のデカール線では平均深度がほぼ等しく、カメラ移動で順序が反転して
-  // 点滅していた。layer（部屋面0／デカール1／fixture・レーン2／スタンド3／的4）を
-  // 第一キー、深度を第二キー、挿入順を最終キーにして順序を固定する。
+  // 点滅していた。layer（部屋面0／デカール1／fixture・レーン・天井外枠2／天井内枠3／
+  // スタンド4／横桟5／的6）を第一キーにし、入れ子・同一面要素は別 layer に分離して
+  // pitch 符号に依存する深度反転が起きないようにする。深度を第二キー、挿入順を最終キーにする。
   interface RenderItem {
     item: PolyItem;
     screen: { x: number; y: number }[];

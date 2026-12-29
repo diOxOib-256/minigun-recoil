@@ -154,6 +154,35 @@ export function invalidateRun(
   return true;
 }
 
+/**
+ * ラン時計を進める。無効化後は残り時間（TIME_15S）のカウントダウンも止める。
+ * 有効な dt の間だけ、撃ち始めたランでのみ経過時間を加算する。
+ */
+export function advanceRunClock(
+  sim: ShootingLockState & { elapsedSec: number },
+  dt: number,
+): void {
+  if (!sim.hasTriggered || sim.invalidated) {
+    return;
+  }
+  if (!Number.isFinite(dt) || dt <= 0) {
+    return;
+  }
+  sim.elapsedSec += dt;
+}
+
+/**
+ * pointercancel でランを無効化すべきか。主指（activePointer）のキャンセルだけを
+ * 対象とし、モバイルのマルチタッチで副指がキャンセルされても無効化しない。
+ * activePointer が無い場合は従来どおり対象とする。
+ */
+export function shouldInvalidateOnPointerCancel(
+  activePointerId: number | null,
+  eventPointerId: number,
+): boolean {
+  return activePointerId === null || activePointerId === eventPointerId;
+}
+
 export interface UseGameLoopOptions {
   mode: GameMode;
   inputMethod: InputMethod;
@@ -572,9 +601,8 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
         return;
       }
 
-      if (sim.hasTriggered) {
-        sim.elapsedSec += dt;
-      }
+      // 無効化後は TIME_15S のカウントダウンも止める（advanceRunClock が保証）
+      advanceRunClock(sim, dt);
 
       // 常時冷却（発射時の加熱は fireOneShot 側で加算）
       sim.heatRatio = Math.max(
@@ -850,7 +878,10 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
   // （通常の指離しは pointerup 側で処理され、こちらには来ない）
   const onPointerCancel = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
-      invalidateIfActive();
+      // 主指のキャンセルのみ無効化対象（副指のキャンセルではランを無効化しない）
+      if (shouldInvalidateOnPointerCancel(activePointerIdRef.current, event.pointerId)) {
+        invalidateIfActive();
+      }
       handlePointerEnd(event);
     },
     [handlePointerEnd, invalidateIfActive],
