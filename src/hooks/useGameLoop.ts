@@ -401,7 +401,13 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
     }
 
     playShotSound();
-    playHitSound(record.isBullseye);
+    // 命中音は命中時のみ再生し、中心からの距離を音程・音色へ反映する
+    if (record.score > 0) {
+      playHitSound(
+        record.isBullseye,
+        record.distanceFromCenter / TUNING.target.targetRadius,
+      );
+    }
 
     sim.muzzleTimerSec = TUNING.particles.muzzleFlashSeconds;
     sim.muzzleFlashRatio = 1;
