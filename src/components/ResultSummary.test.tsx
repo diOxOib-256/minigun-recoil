@@ -22,6 +22,24 @@ afterEach(() => {
 });
 
 describe('ResultSummary', () => {
+  it('背景は訓練場の生成テクスチャを使い金属パネルに収める', () => {
+    const { container } = render(
+      <ResultSummary
+        summary={makeSummary()}
+        isNewBest={false}
+        onRetry={vi.fn()}
+        onTitle={vi.fn()}
+      />,
+    );
+    const keys = [...container.querySelectorAll('[data-texture-key]')].map(
+      (el) => el.getAttribute('data-texture-key'),
+    );
+    expect(keys).toEqual(
+      expect.arrayContaining(['backwall', 'ceiling', 'floor']),
+    );
+    expect(container.querySelector('.metal-panel')).not.toBeNull();
+  });
+
   it('累計スコアを小数第3位で表示し、統計とSVG着弾点を表示する', () => {
     const summary = makeSummary();
     const { container } = render(

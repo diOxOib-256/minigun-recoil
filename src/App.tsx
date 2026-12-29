@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent } from 'react';
 import HudOverlay from './components/HudOverlay.tsx';
+import RangeBackground from './components/RangeBackground.tsx';
 import RangeCanvas from './components/RangeCanvas.tsx';
 import ResultSummary from './components/ResultSummary.tsx';
 import { TUNING } from './config/tuning.ts';
@@ -43,7 +44,7 @@ import type {
   RunSummary,
 } from './types/scoreAttack.ts';
 
-export const APP_VERSION = 'v0.6.0';
+export const APP_VERSION = 'v0.6.1';
 
 type Phase = 'title' | 'playing' | 'result';
 
@@ -171,7 +172,7 @@ export interface AppProps {
 }
 
 const numberInputClass =
-  'w-20 rounded-md bg-slate-800 px-2 py-1 text-sm tabular-nums text-slate-100';
+  'metal-input w-20 rounded-md px-2 py-1 text-sm tabular-nums text-slate-100';
 
 /**
  * 編集中の文字列ドラフトを持つ数値入力。
@@ -439,275 +440,264 @@ export default function App({ weaponRenderer }: AppProps) {
   const currentGameSensitivity = settings.gameSensitivities[settings.gameId];
 
   return (
-    <main className="relative flex h-full flex-col items-center gap-3 overflow-x-hidden overflow-y-auto bg-slate-950 px-4 py-6 text-slate-100">
-      {/* 照準モチーフ（装飾） */}
-      <svg
-        aria-hidden="true"
-        className="pointer-events-none absolute left-1/2 top-16 h-72 w-72 -translate-x-1/2 text-slate-700/40 sm:h-96 sm:w-96"
-        viewBox="0 0 100 100"
-        fill="none"
-        stroke="currentColor"
-      >
-        <circle cx="50" cy="50" r="46" strokeWidth="0.6" />
-        <circle cx="50" cy="50" r="30" strokeWidth="0.4" />
-        <circle cx="50" cy="50" r="14" strokeWidth="0.4" />
-        <path d="M50 0v18M50 82v18M0 50h18M82 50h18" strokeWidth="0.8" />
-      </svg>
-      <p className="relative text-xs tracking-widest text-amber-400">{APP_VERSION}</p>
-      <h1 className="relative text-center text-3xl font-bold tracking-wide sm:text-4xl">
-        ミニガン反動制御
-      </h1>
+    <main className="relative flex h-full flex-col items-center overflow-x-hidden overflow-y-auto bg-[#0a0f1a] px-4 py-6 text-slate-100">
+      <RangeBackground />
+      <div className="relative z-10 flex w-full flex-col items-center gap-3">
+        <p className="range-title-shadow relative text-xs tracking-widest text-amber-400">{APP_VERSION}</p>
+        <h1 className="range-title-shadow relative text-center text-3xl font-bold tracking-wide sm:text-4xl">
+          ミニガン反動制御
+        </h1>
 
-      <div
-        className="flex flex-wrap justify-center gap-2"
-        role="group"
-        aria-label="モード"
-      >
-        {MODE_OPTIONS.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            aria-pressed={mode === option.value}
-            onClick={() => {
-              setMode(option.value);
-            }}
-            className={`rounded-md px-4 py-2 text-sm ${
-              mode === option.value
-                ? 'bg-amber-400 font-bold text-slate-950'
-                : 'bg-slate-800 text-slate-100'
-            }`}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
+        <div className="metal-panel flex w-full max-w-sm flex-col items-center gap-3 px-3 py-3">
+        <div
+          className="flex flex-wrap justify-center gap-2"
+          role="group"
+          aria-label="モード"
+        >
+          {MODE_OPTIONS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={mode === option.value}
+              onClick={() => {
+                setMode(option.value);
+              }}
+              className={`rounded-md px-4 py-2 text-sm ${
+                mode === option.value
+                  ? 'metal-btn--active font-bold'
+                  : 'metal-btn text-slate-100'
+              }`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
 
-      <div
-        className="flex flex-wrap justify-center gap-2"
-        role="group"
-        aria-label="入力方式"
-      >
-        {INPUT_OPTIONS.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            aria-pressed={inputMethod === option.value}
-            onClick={() => {
-              setInputMethod(option.value);
-            }}
-            className={`rounded-md px-4 py-2 text-sm ${
-              inputMethod === option.value
-                ? 'bg-amber-400 font-bold text-slate-950'
-                : 'bg-slate-800 text-slate-100'
-            }`}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
+        <div
+          className="flex flex-wrap justify-center gap-2"
+          role="group"
+          aria-label="入力方式"
+        >
+          {INPUT_OPTIONS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={inputMethod === option.value}
+              onClick={() => {
+                setInputMethod(option.value);
+              }}
+              className={`rounded-md px-4 py-2 text-sm ${
+                inputMethod === option.value
+                  ? 'metal-btn--active font-bold'
+                  : 'metal-btn text-slate-100'
+              }`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
 
-      <section
-        aria-label="設定"
-        className="flex w-full max-w-sm flex-col gap-2 rounded-lg bg-slate-900/80 px-3 py-3"
-      >
-        {isTouch ? (
+        <section aria-label="設定" className="flex w-full flex-col gap-2">
+          {isTouch ? (
+            <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
+              <span>スマホ感度</span>
+              <input
+                type="range"
+                className="w-36 accent-amber-400"
+                aria-label="スマホ感度"
+                min={TUNING.input.touchMultiplierMin}
+                max={TUNING.input.touchMultiplierMax}
+                step={TUNING.input.touchMultiplierStep}
+                value={settings.touchMultiplier}
+                onChange={(event) => {
+                  handleTouchMultiplierChange(
+                    Number.parseFloat(event.target.value),
+                  );
+                }}
+              />
+              <span className="tabular-nums">
+                {settings.touchMultiplier.toFixed(1)}
+              </span>
+            </label>
+          ) : (
+            <>
+              <div
+                className="flex flex-wrap items-center gap-2"
+                role="group"
+                aria-label="PC感度方式"
+              >
+                <button
+                  type="button"
+                  aria-pressed={settings.pcMode === 'CM360'}
+                  onClick={() => {
+                    handlePcModeChange('CM360');
+                  }}
+                  className={`rounded-md px-3 py-1 text-sm ${
+                    settings.pcMode === 'CM360'
+                      ? 'metal-btn--active font-bold'
+                      : 'metal-btn text-slate-100'
+                  }`}
+                >
+                  cm/360
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={settings.pcMode === 'GAME'}
+                  onClick={() => {
+                    handlePcModeChange('GAME');
+                  }}
+                  className={`rounded-md px-3 py-1 text-sm ${
+                    settings.pcMode === 'GAME'
+                      ? 'metal-btn--active font-bold'
+                      : 'metal-btn text-slate-100'
+                  }`}
+                >
+                  ゲーム換算
+                </button>
+              </div>
+
+              <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
+                <span>DPI</span>
+                <SensitivityNumberInput
+                  ariaLabel="DPI"
+                  min={TUNING.input.dpiMin}
+                  max={TUNING.input.dpiMax}
+                  step={50}
+                  value={settings.dpi}
+                  onCommit={(value) => {
+                    updateSettings({ dpi: clampDpi(value) });
+                  }}
+                />
+              </label>
+
+              {settings.pcMode === 'CM360' ? (
+                <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
+                  <span>cm/360</span>
+                  <SensitivityNumberInput
+                    ariaLabel="cm/360"
+                    min={TUNING.input.cm360Min}
+                    max={TUNING.input.cm360Max}
+                    step={0.5}
+                    value={settings.cm360}
+                    onCommit={(value) => {
+                      updateSettings({ cm360: clampCm360(value) });
+                    }}
+                  />
+                  <span>cm</span>
+                </label>
+              ) : (
+                <>
+                  <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
+                    <span>ゲーム</span>
+                    <select
+                      className="metal-input rounded-md px-2 py-1 text-sm text-slate-100"
+                      aria-label="ゲーム"
+                      value={settings.gameId}
+                      onChange={(event) => {
+                        handleGameIdChange(
+                          event.target.value as SensitivityGameId,
+                        );
+                      }}
+                    >
+                      {SENSITIVITY_GAME_IDS.map((gameId) => (
+                        <option key={gameId} value={gameId}>
+                          {SENSITIVITY_GAME_LABELS[gameId]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
+                    <span>ゲーム感度</span>
+                    <SensitivityNumberInput
+                      ariaLabel="ゲーム感度"
+                      min={TUNING.input.gameSensitivityMin}
+                      max={TUNING.input.gameSensitivityMax}
+                      step={0.01}
+                      value={currentGameSensitivity}
+                      onCommit={(value) => {
+                        handleGameSensitivityChange(value);
+                      }}
+                    />
+                    <span
+                      className="tabular-nums"
+                      aria-label={`換算 ${resolvedPc.cm360.toFixed(1)} cm/360`}
+                    >
+                      ≒ {resolvedPc.cm360.toFixed(1)} cm/360
+                    </span>
+                  </label>
+                </>
+              )}
+            </>
+          )}
+
           <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
-            <span>スマホ感度</span>
+            <span>音量</span>
             <input
               type="range"
-              className="w-36 accent-amber-400"
-              aria-label="スマホ感度"
-              min={TUNING.input.touchMultiplierMin}
-              max={TUNING.input.touchMultiplierMax}
-              step={TUNING.input.touchMultiplierStep}
-              value={settings.touchMultiplier}
+              className="w-32 accent-amber-400 sm:w-36"
+              aria-label="音量"
+              min={TUNING.audio.volumeMin}
+              max={TUNING.audio.volumeMax}
+              step={TUNING.audio.volumeStep}
+              value={audioSettings.volume}
               onChange={(event) => {
-                handleTouchMultiplierChange(
-                  Number.parseFloat(event.target.value),
-                );
+                handleVolumeChange(Number.parseFloat(event.target.value));
               }}
             />
             <span className="tabular-nums">
-              {settings.touchMultiplier.toFixed(1)}
+              {Math.round(audioSettings.volume * 100)}%
             </span>
           </label>
-        ) : (
-          <>
-            <div
-              className="flex flex-wrap items-center gap-2"
-              role="group"
-              aria-label="PC感度方式"
-            >
-              <button
-                type="button"
-                aria-pressed={settings.pcMode === 'CM360'}
-                onClick={() => {
-                  handlePcModeChange('CM360');
-                }}
-                className={`rounded-md px-3 py-1 text-sm ${
-                  settings.pcMode === 'CM360'
-                    ? 'bg-amber-400 font-bold text-slate-950'
-                    : 'bg-slate-800 text-slate-100'
-                }`}
-              >
-                cm/360
-              </button>
-              <button
-                type="button"
-                aria-pressed={settings.pcMode === 'GAME'}
-                onClick={() => {
-                  handlePcModeChange('GAME');
-                }}
-                className={`rounded-md px-3 py-1 text-sm ${
-                  settings.pcMode === 'GAME'
-                    ? 'bg-amber-400 font-bold text-slate-950'
-                    : 'bg-slate-800 text-slate-100'
-                }`}
-              >
-                ゲーム換算
-              </button>
-            </div>
+          <button
+            type="button"
+            className="metal-btn w-fit rounded-md px-3 py-1 text-sm text-slate-100"
+            aria-label={audioSettings.muted ? '音声オン' : 'ミュート'}
+            aria-pressed={audioSettings.muted}
+            onClick={handleToggleMute}
+          >
+            {audioSettings.muted ? '音OFF' : '音ON'}
+          </button>
 
-            <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
-              <span>DPI</span>
-              <SensitivityNumberInput
-                ariaLabel="DPI"
-                min={TUNING.input.dpiMin}
-                max={TUNING.input.dpiMax}
-                step={50}
-                value={settings.dpi}
-                onCommit={(value) => {
-                  updateSettings({ dpi: clampDpi(value) });
-                }}
-              />
-            </label>
+          <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
+            <span>垂直FOV (°)</span>
+            <input
+              type="range"
+              className="w-32 accent-amber-400 sm:w-36"
+              aria-label="垂直FOV"
+              min={TUNING.camera.verticalFovMinDeg}
+              max={TUNING.camera.verticalFovMaxDeg}
+              step={1}
+              value={settings.verticalFovDeg}
+              onChange={(event) => {
+                const value = parseNumber(event.target.value);
+                if (value !== null) {
+                  updateSettings({ verticalFovDeg: clampVerticalFovDeg(value) });
+                }
+              }}
+            />
+            <span className="tabular-nums">{settings.verticalFovDeg}°</span>
+          </label>
+        </section>
+        </div>
 
-            {settings.pcMode === 'CM360' ? (
-              <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
-                <span>cm/360</span>
-                <SensitivityNumberInput
-                  ariaLabel="cm/360"
-                  min={TUNING.input.cm360Min}
-                  max={TUNING.input.cm360Max}
-                  step={0.5}
-                  value={settings.cm360}
-                  onCommit={(value) => {
-                    updateSettings({ cm360: clampCm360(value) });
-                  }}
-                />
-                <span>cm</span>
-              </label>
-            ) : (
-              <>
-                <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
-                  <span>ゲーム</span>
-                  <select
-                    className="rounded-md bg-slate-800 px-2 py-1 text-sm text-slate-100"
-                    aria-label="ゲーム"
-                    value={settings.gameId}
-                    onChange={(event) => {
-                      handleGameIdChange(
-                        event.target.value as SensitivityGameId,
-                      );
-                    }}
-                  >
-                    {SENSITIVITY_GAME_IDS.map((gameId) => (
-                      <option key={gameId} value={gameId}>
-                        {SENSITIVITY_GAME_LABELS[gameId]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
-                  <span>ゲーム感度</span>
-                  <SensitivityNumberInput
-                    ariaLabel="ゲーム感度"
-                    min={TUNING.input.gameSensitivityMin}
-                    max={TUNING.input.gameSensitivityMax}
-                    step={0.01}
-                    value={currentGameSensitivity}
-                    onCommit={(value) => {
-                      handleGameSensitivityChange(value);
-                    }}
-                  />
-                  <span
-                    className="tabular-nums"
-                    aria-label={`換算 ${resolvedPc.cm360.toFixed(1)} cm/360`}
-                  >
-                    ≒ {resolvedPc.cm360.toFixed(1)} cm/360
-                  </span>
-                </label>
-              </>
-            )}
-          </>
-        )}
+        <div className="metal-panel relative flex flex-col items-center px-5 py-2">
+          <span className="text-xs tracking-widest text-slate-400">BEST</span>
+          <p
+            className="font-mono text-3xl font-bold tabular-nums text-slate-50 sm:text-4xl"
+            aria-label={`ベストスコア ${formatScore(bestScore)}`}
+          >
+            {formatScore(bestScore)}
+          </p>
+        </div>
 
-        <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
-          <span>音量</span>
-          <input
-            type="range"
-            className="w-32 accent-amber-400 sm:w-36"
-            aria-label="音量"
-            min={TUNING.audio.volumeMin}
-            max={TUNING.audio.volumeMax}
-            step={TUNING.audio.volumeStep}
-            value={audioSettings.volume}
-            onChange={(event) => {
-              handleVolumeChange(Number.parseFloat(event.target.value));
-            }}
-          />
-          <span className="tabular-nums">
-            {Math.round(audioSettings.volume * 100)}%
-          </span>
-        </label>
         <button
           type="button"
-          className="w-fit rounded-md bg-slate-800 px-3 py-1 text-sm text-slate-100"
-          aria-label={audioSettings.muted ? '音声オン' : 'ミュート'}
-          aria-pressed={audioSettings.muted}
-          onClick={handleToggleMute}
+          className="metal-btn--active rounded-md px-8 py-3 text-base font-bold"
+          onClick={handleStart}
         >
-          {audioSettings.muted ? '音OFF' : '音ON'}
+          スタート
         </button>
-
-        <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
-          <span>垂直FOV (°)</span>
-          <input
-            type="range"
-            className="w-32 accent-amber-400 sm:w-36"
-            aria-label="垂直FOV"
-            min={TUNING.camera.verticalFovMinDeg}
-            max={TUNING.camera.verticalFovMaxDeg}
-            step={1}
-            value={settings.verticalFovDeg}
-            onChange={(event) => {
-              const value = parseNumber(event.target.value);
-              if (value !== null) {
-                updateSettings({ verticalFovDeg: clampVerticalFovDeg(value) });
-              }
-            }}
-          />
-          <span className="tabular-nums">{settings.verticalFovDeg}°</span>
-        </label>
-      </section>
-
-      <div className="relative flex flex-col items-center">
-        <span className="text-xs tracking-widest text-slate-400">BEST</span>
-        <p
-          className="font-mono text-3xl font-bold tabular-nums text-slate-50 sm:text-4xl"
-          aria-label={`ベストスコア ${formatScore(bestScore)}`}
-        >
-          {formatScore(bestScore)}
-        </p>
       </div>
-
-      <button
-        type="button"
-        className="rounded-md bg-amber-400 px-8 py-3 text-base font-bold text-slate-950"
-        onClick={handleStart}
-      >
-        スタート
-      </button>
     </main>
   );
 }

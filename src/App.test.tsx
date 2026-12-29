@@ -16,21 +16,35 @@ import {
   SENSITIVITY_STORAGE_KEY,
 } from './lib/sensitivityStore.ts';
 
-describe('App (v0.6.0)', () => {
+describe('App (v0.6.1)', () => {
   beforeEach(() => {
     clearHighScores();
     clearSensitivitySettings();
     clearAudioSettings();
   });
 
-  it('APP_VERSION は v0.6.0', () => {
-    expect(APP_VERSION).toBe('v0.6.0');
+  it('APP_VERSION は v0.6.1', () => {
+    expect(APP_VERSION).toBe('v0.6.1');
+  });
+
+  it('タイトル背景は訓練場の生成テクスチャ（壁・天井・床・奥壁）を使う', () => {
+    const { container } = render(<App />);
+    expect(screen.getByText('v0.6.1')).toBeInTheDocument();
+    const keys = [...container.querySelectorAll('[data-texture-key]')].map(
+      (el) => el.getAttribute('data-texture-key'),
+    );
+    expect(keys).toEqual(
+      expect.arrayContaining(['backwall', 'wall-left', 'wall-right', 'ceiling', 'floor']),
+    );
+    const backwall = container.querySelector('[data-texture-key="backwall"]');
+    expect(backwall?.getAttribute('style')).toContain('/textures/range/backwall.webp');
+    expect(container.querySelector('.metal-panel')).not.toBeNull();
   });
 
   it('タイトルとバージョン、モード/入力方式選択肢を表示する', () => {
     render(<App />);
     expect(screen.getByText('ミニガン反動制御')).toBeInTheDocument();
-    expect(screen.getByText('v0.6.0')).toBeInTheDocument();
+    expect(screen.getByText('v0.6.1')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '100発' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '15秒' })).toBeInTheDocument();
     expect(

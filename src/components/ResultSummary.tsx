@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import RangeBackground from './RangeBackground.tsx';
 import { TUNING } from '../config/tuning.ts';
 import { formatScore, getBestDiffLabel } from '../engine/scoringEngine.ts';
 import type { RunSummary } from '../types/scoreAttack.ts';
@@ -89,169 +90,163 @@ export default function ResultSummary({
       : null;
 
   return (
-    <main className="relative flex min-h-full flex-col items-center justify-center gap-4 overflow-x-hidden bg-slate-950 px-4 py-6 text-slate-100">
-      {/* 照準モチーフ（装飾） */}
-      <svg
-        aria-hidden="true"
-        className="pointer-events-none absolute left-1/2 top-10 h-64 w-64 -translate-x-1/2 text-slate-700/40 sm:h-80 sm:w-80"
-        viewBox="0 0 100 100"
-        fill="none"
-        stroke="currentColor"
-      >
-        <circle cx="50" cy="50" r="46" strokeWidth="0.7" />
-        <circle cx="50" cy="50" r="30" strokeWidth="0.5" />
-        <path d="M50 0v18M50 82v18M0 50h18M82 50h18" strokeWidth="1" />
-      </svg>
-
-      <div className="relative flex flex-col items-center gap-1">
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          <p
-            className="font-mono text-4xl font-bold tabular-nums tracking-tight text-slate-50 sm:text-5xl"
-            aria-label={`スコア ${formatScore(summary.totalScore)}`}
-          >
-            {formatScore(summary.totalScore)}
-          </p>
-          {isNewBest ? (
-            <span className="rounded-md bg-amber-400 px-2 py-0.5 text-xs font-bold text-slate-950">
-              NEW BEST
-            </span>
+    <main className="relative flex min-h-full flex-col items-center justify-center overflow-x-hidden bg-[#0a0f1a] px-4 py-6 text-slate-100">
+      <RangeBackground />
+      <div className="relative z-10 flex w-full max-w-md flex-col items-center gap-4">
+        <div className="metal-panel flex w-full flex-col items-center gap-4 px-4 py-4">
+        <div className="relative flex flex-col items-center gap-1">
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <p
+              className="font-mono text-4xl font-bold tabular-nums tracking-tight text-slate-50 sm:text-5xl"
+              aria-label={`スコア ${formatScore(summary.totalScore)}`}
+            >
+              {formatScore(summary.totalScore)}
+            </p>
+            {isNewBest ? (
+              <span className="rounded-md bg-amber-400 px-2 py-0.5 text-xs font-bold text-slate-950">
+                NEW BEST
+              </span>
+            ) : null}
+          </div>
+          {diffLabel ? (
+            <p
+              className={`font-mono text-sm font-bold tabular-nums ${
+                isNewBest || diffLabel.startsWith('+')
+                  ? 'text-emerald-300'
+                  : diffLabel.startsWith('-')
+                    ? 'text-red-300'
+                    : 'text-slate-300'
+              }`}
+              aria-label={`ベストとの差 ${diffLabel}`}
+            >
+              {diffLabel}
+            </p>
+          ) : null}
+          {previousBest !== undefined && (isNewBest || previousBest > 0) ? (
+            <p
+              className="font-mono text-xs tabular-nums text-slate-400"
+              aria-label={`ベスト ${formatScore(isNewBest ? summary.totalScore : previousBest)}`}
+            >
+              BEST {formatScore(isNewBest ? summary.totalScore : previousBest)}
+            </p>
           ) : null}
         </div>
-        {diffLabel ? (
-          <p
-            className={`font-mono text-sm font-bold tabular-nums ${
-              isNewBest || diffLabel.startsWith('+')
-                ? 'text-emerald-300'
-                : diffLabel.startsWith('-')
-                  ? 'text-red-300'
-                  : 'text-slate-300'
-            }`}
-            aria-label={`ベストとの差 ${diffLabel}`}
-          >
-            {diffLabel}
-          </p>
-        ) : null}
-        {previousBest !== undefined && (isNewBest || previousBest > 0) ? (
-          <p
-            className="font-mono text-xs tabular-nums text-slate-400"
-            aria-label={`ベスト ${formatScore(isNewBest ? summary.totalScore : previousBest)}`}
-          >
-            BEST {formatScore(isNewBest ? summary.totalScore : previousBest)}
-          </p>
-        ) : null}
-      </div>
 
-      <svg
-        viewBox={`${-VIEW_RADIUS} ${-VIEW_RADIUS} ${VIEW_RADIUS * 2} ${VIEW_RADIUS * 2}`}
-        className="h-auto w-full max-w-[min(78vw,340px)]"
-        role="img"
-        aria-label="着弾散らばり"
-      >
-        {RING_RATIOS.map((ratio) => (
-          <circle
-            key={ratio}
-            cx={0}
-            cy={0}
-            r={TUNING.target.targetRadius * ratio}
-            fill="none"
-            stroke={ratio === 0.2 ? '#f59e0b' : '#475569'}
-            strokeWidth={ratio === 1 ? 2 : 1}
-          />
-        ))}
-        <circle
-          cx={0}
-          cy={0}
-          r={TUNING.target.targetRadius * TUNING.target.bullseyeRatio}
-          fill="#f59e0b"
-        />
-        <line
-          x1={-TUNING.target.targetRadius * 0.08}
-          y1={0}
-          x2={TUNING.target.targetRadius * 0.08}
-          y2={0}
-          stroke="#64748b"
-          strokeWidth={1}
-        />
-        <line
-          x1={0}
-          y1={-TUNING.target.targetRadius * 0.08}
-          x2={0}
-          y2={TUNING.target.targetRadius * 0.08}
-          stroke="#64748b"
-          strokeWidth={1}
-        />
-        {summary.meanRadius > 0 ? (
-          <circle
-            cx={0}
-            cy={0}
-            r={Math.min(summary.meanRadius, VIEW_RADIUS * 0.98)}
-            fill="none"
-            stroke="#38bdf8"
-            strokeWidth={1.5}
-            strokeDasharray="6 4"
-          />
-        ) : null}
-        {summary.shots.map((shot) => {
-          const { cx, cy } = clampToView(shot.offsetX, shot.offsetY);
-          return (
+        <div className="metal-inset w-full max-w-[340px] rounded-lg p-2">
+        <svg
+          viewBox={`${-VIEW_RADIUS} ${-VIEW_RADIUS} ${VIEW_RADIUS * 2} ${VIEW_RADIUS * 2}`}
+          className="h-auto w-full"
+          role="img"
+          aria-label="着弾散らばり"
+        >
+          {RING_RATIOS.map((ratio) => (
             <circle
-              key={shot.index}
-              data-shot-index={shot.index}
-              cx={cx}
-              cy={cy}
-              r={5}
-              fill={shot.isBullseye ? '#fbbf24' : '#e2e8f0'}
-              fillOpacity={0.9}
+              key={ratio}
+              cx={0}
+              cy={0}
+              r={TUNING.target.targetRadius * ratio}
+              fill="none"
+              stroke={ratio === 0.2 ? '#f59e0b' : '#475569'}
+              strokeWidth={ratio === 1 ? 2 : 1}
             />
-          );
-        })}
-      </svg>
+          ))}
+          <circle
+            cx={0}
+            cy={0}
+            r={TUNING.target.targetRadius * TUNING.target.bullseyeRatio}
+            fill="#f59e0b"
+          />
+          <line
+            x1={-TUNING.target.targetRadius * 0.08}
+            y1={0}
+            x2={TUNING.target.targetRadius * 0.08}
+            y2={0}
+            stroke="#64748b"
+            strokeWidth={1}
+          />
+          <line
+            x1={0}
+            y1={-TUNING.target.targetRadius * 0.08}
+            x2={0}
+            y2={TUNING.target.targetRadius * 0.08}
+            stroke="#64748b"
+            strokeWidth={1}
+          />
+          {summary.meanRadius > 0 ? (
+            <circle
+              cx={0}
+              cy={0}
+              r={Math.min(summary.meanRadius, VIEW_RADIUS * 0.98)}
+              fill="none"
+              stroke="#38bdf8"
+              strokeWidth={1.5}
+              strokeDasharray="6 4"
+            />
+          ) : null}
+          {summary.shots.map((shot) => {
+            const { cx, cy } = clampToView(shot.offsetX, shot.offsetY);
+            return (
+              <circle
+                key={shot.index}
+                data-shot-index={shot.index}
+                cx={cx}
+                cy={cy}
+                r={5}
+                fill={shot.isBullseye ? '#fbbf24' : '#e2e8f0'}
+                fillOpacity={0.9}
+              />
+            );
+          })}
+        </svg>
+        </div>
 
-      <dl className="flex gap-4 text-center text-sm">
-        <div>
-          <dt className="text-xs text-slate-400">精度</dt>
-          <dd className="tabular-nums">
-            {`${summary.accuracyPercent.toFixed(1)}%`}
-          </dd>
+        <dl className="flex gap-4 text-center text-sm">
+          <div>
+            <dt className="text-xs text-slate-400">精度</dt>
+            <dd className="tabular-nums">
+              {`${summary.accuracyPercent.toFixed(1)}%`}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-slate-400">平均誤差</dt>
+            <dd className="tabular-nums">{`${summary.meanRadius.toFixed(1)}px`}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-slate-400">ブルズアイ</dt>
+            <dd className="tabular-nums">{summary.bullseyeCount}</dd>
+          </div>
+        </dl>
         </div>
-        <div>
-          <dt className="text-xs text-slate-400">平均誤差</dt>
-          <dd className="tabular-nums">{`${summary.meanRadius.toFixed(1)}px`}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-slate-400">ブルズアイ</dt>
-          <dd className="tabular-nums">{summary.bullseyeCount}</dd>
-        </div>
-      </dl>
 
-      <div className="flex flex-wrap items-center justify-center gap-2">
-        <button
-          type="button"
-          className="rounded-md bg-amber-400 px-4 py-2 text-sm font-bold text-slate-950"
-          onClick={onRetry}
-        >
-          リトライ
-        </button>
-        <button
-          type="button"
-          className="rounded-md bg-slate-800 px-4 py-2 text-sm text-slate-100"
-          onClick={() => {
-            void handleCopy();
-          }}
-        >
-          共有コピー
-        </button>
-        <button
-          type="button"
-          className="rounded-md bg-slate-800 px-4 py-2 text-sm text-slate-100"
-          onClick={onTitle}
-        >
-          タイトル
-        </button>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <button
+            type="button"
+            className="metal-btn--active rounded-md px-4 py-2 text-sm font-bold"
+            onClick={onRetry}
+          >
+            リトライ
+          </button>
+          <button
+            type="button"
+            className="metal-btn rounded-md px-4 py-2 text-sm text-slate-100"
+            onClick={() => {
+              void handleCopy();
+            }}
+          >
+            共有コピー
+          </button>
+          <button
+            type="button"
+            className="metal-btn rounded-md px-4 py-2 text-sm text-slate-100"
+            onClick={onTitle}
+          >
+            タイトル
+          </button>
+        </div>
+        <span aria-live="polite" className="h-4 text-xs text-emerald-300">
+          {copied ? 'コピー済' : ''}
+        </span>
       </div>
-      <span aria-live="polite" className="h-4 text-xs text-emerald-300">
-        {copied ? 'コピー済' : ''}
-      </span>
     </main>
   );
 }
