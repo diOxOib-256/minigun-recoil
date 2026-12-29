@@ -97,6 +97,36 @@ export const TUNING = {
     muzzleFlashSeconds: 0.045,
   },
 
+  /** 3D 射撃場・透視カメラ（Phase 1） */
+  camera: {
+    /** 既定の縦視野角（度）。Phase 2 の FOV 設定はこの値を差し替える */
+    verticalFovDeg: 60,
+    /** カメラから的平面までの距離（ワールド単位 = m 相当） */
+    targetDistance: 4,
+    /** 的のワールド半径（論理座標 targetRadius=200 に対応） */
+    targetWorldRadius: 0.9,
+    /** 的中心の高さ（床からの距離） */
+    targetCenterY: 1.6,
+    /** カメラの高さ */
+    cameraHeight: 1.6,
+    /** 射撃場の幅（左右壁 x = ±roomWidth/2） */
+    roomWidth: 7,
+    /** 射撃場の高さ（天井 y） */
+    roomHeight: 3.4,
+    /** 射撃場の奥行き（奥壁 z） */
+    roomDepth: 7.5,
+    /** 視点角クランプ上限 yaw（rad）。中心光線が aimClampRadius 内に収まる範囲 */
+    maxYawRad: 0.42,
+    /** 視点角クランプ上限 pitch（rad） */
+    maxPitchRad: 0.38,
+    /**
+     * 論理座標 1 単位あたりの角度（rad）。
+     * (targetWorldRadius / targetRadius) / targetDistance の小角近似。
+     * 反動キック・入力ドラッグを yaw/pitch へ換算する際の係数。
+     */
+    radPerLogicalUnit: (0.9 / 200) / 4,
+  },
+
   /** 音声 */
   audio: {
     /** マスター音量のデフォルト値（0〜1） */

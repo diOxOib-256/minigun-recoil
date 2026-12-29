@@ -9,6 +9,12 @@ import {
   setMuted as setAudioMuted,
   unlockAudio,
 } from '../engine/audioSynth.ts';
+import {
+  RAD_PER_LOGICAL_UNIT,
+  centerRayToTargetOffset,
+  clampCameraAngles,
+  createCamera3D,
+} from '../engine/camera3d.ts';
 import { sampleRecoil } from '../engine/recoilPattern.ts';
 import {
   createShotRecord,
@@ -45,6 +51,11 @@ export interface ShellParticle {
 export interface GameSimState {
   mode: GameMode;
   effectiveInputMethod: InputMethod;
+  /** 視点 yaw（rad、右向き正）。反動・入力で更新される正本 */
+  yawRad: number;
+  /** 視点 pitch（rad、上向き正） */
+  pitchRad: number;
+  /** 中心光線の的平面交点から導出した論理座標（scoringEngine 互換用に同期保持） */
   aimX: number;
   aimY: number;
   spinRatio: number;
@@ -68,6 +79,8 @@ export interface GameSimState {
 
 /** HUD 用の React スナップショット */
 export interface GameSnapshot {
+  yawRad: number;
+  pitchRad: number;
   aimX: number;
   aimY: number;
   spinRatio: number;
@@ -114,14 +127,16 @@ function roundScoreValue(value: number): number {
   return Math.round(value * factor) / factor;
 }
 
+/** 視点角をクランプし、中心光線の的平面交点から論理座標 aimX/aimY を再導出する。 */
 function clampAim(sim: GameSimState): void {
-  const maxRadius = TUNING.target.aimClampRadius;
-  const distance = Math.hypot(sim.aimX, sim.aimY);
-  if (distance > maxRadius && distance > 0) {
-    const scale = maxRadius / distance;
-    sim.aimX *= scale;
-    sim.aimY *= scale;
-  }
+  const clamped = clampCameraAngles(sim.yawRad, sim.pitchRad);
+  sim.yawRad = clamped.yawRad;
+  sim.pitchRad = clamped.pitchRad;
+  const offset = centerRayToTargetOffset(
+    createCamera3D({ yawRad: sim.yawRad, pitchRad: sim.pitchRad }),
+  );
+  sim.aimX = offset.offsetX;
+  sim.aimY = offset.offsetY;
 }
 
 function remainingSecondsFor(sim: GameSimState): number {
@@ -134,6 +149,8 @@ function remainingSecondsFor(sim: GameSimState): number {
 
 function toSnapshot(sim: GameSimState): GameSnapshot {
   return {
+    yawRad: sim.yawRad,
+    pitchRad: sim.pitchRad,
     aimX: sim.aimX,
     aimY: sim.aimY,
     spinRatio: sim.spinRatio,
@@ -156,6 +173,8 @@ function createInitialSim(options: UseGameLoopOptions): GameSimState {
   return {
     mode: options.mode,
     effectiveInputMethod: options.inputMethod,
+    yawRad: 0,
+    pitchRad: 0,
     aimX: 0,
     aimY: 0,
     spinRatio: 0,
@@ -335,8 +354,10 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
       sim.heatRatio,
       settingsRef.current.seed,
     );
-    sim.aimX += sample.kickX;
-    sim.aimY += sample.kickY;
+    // 反動は論理座標を直接動かさず、視点 (yaw/pitch) 自体を押し上げる
+    // kickY は負（上方向）のため pitch は増加し、kickX の符号で yaw がスウェイする。
+    sim.yawRad += sample.kickX * RAD_PER_LOGICAL_UNIT;
+    sim.pitchRad -= sample.kickY * RAD_PER_LOGICAL_UNIT;
     clampAim(sim);
 
     const record = createShotRecord(
@@ -568,8 +589,10 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
     if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(scale)) {
       return;
     }
-    sim.aimX += dx * scale;
-    sim.aimY += dy * scale;
+    // 入力ピクセル変位を論理座標スケール経由で角度へ換算する。
+    // マウス／ドラッグを下へ動かす（dy 正）と視点は下がる（pitch 減少）。
+    sim.yawRad += dx * scale * RAD_PER_LOGICAL_UNIT;
+    sim.pitchRad -= dy * scale * RAD_PER_LOGICAL_UNIT;
     clampAim(sim);
     setSnapshot(toSnapshot(sim));
   }, []);

@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useRef } from 'react';
 import type { RefObject } from 'react';
 import { TUNING } from '../config/tuning.ts';
+import {
+  createCamera3D,
+  defaultTargetGeometry,
+  focalLengthPx,
+  logicalToWorldOnTarget,
+  projectPoint,
+} from '../engine/camera3d.ts';
+import type { Vec3 } from '../engine/camera3d.ts';
 import { createWeaponRenderer } from '../engine/weaponRenderer.ts';
 import type {
   WeaponRenderer,
@@ -15,19 +23,53 @@ export interface RangeCanvasProps {
   weaponRenderer?: WeaponRenderer;
 }
 
-/** 的を収める論理半径（照準クランプ範囲） */
-const VIEW_RADIUS = TUNING.target.aimClampRadius;
-/** 画面に対するマージン率（論理半径に対する余白） */
-const VIEW_MARGIN_RATIO = 0.06;
-/** ターゲット中心の縦位置（画面高さに対する比率） */
-const CENTER_Y_RATIO = 0.42;
 /** 同心円の半径比率（外周→内側） */
 const RING_RATIOS = [1, 0.8, 0.6, 0.4, 0.2] as const;
+const CIRCLE_SEGMENTS = 48;
 
 interface CanvasSize {
   cssWidth: number;
   cssHeight: number;
   dpr: number;
+}
+
+type Rgb = readonly [number, number, number];
+
+interface PolyItem {
+  pts: readonly Vec3[];
+  fill?: Rgb;
+  alpha: number;
+  stroke?: Rgb;
+  strokeAlpha: number;
+  lineWidth: number;
+  layer: number;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+/** 距離に応じて暗く霞ませる（奥行き・照明表現） */
+function shadedColor(rgb: Rgb, depth: number, alpha: number): string {
+  const light = clamp(1.18 - depth * 0.075, 0.48, 1.08);
+  const fog = clamp((depth - 3) / 11, 0, 0.4);
+  const r = Math.round(rgb[0] * light * (1 - fog) + 13 * fog);
+  const g = Math.round(rgb[1] * light * (1 - fog) + 18 * fog);
+  const b = Math.round(rgb[2] * light * (1 - fog) + 27 * fog);
+  return `rgba(${r},${g},${b},${clamp(alpha, 0, 1)})`;
+}
+
+function circlePoints(center: Vec3, radius: number, segments = CIRCLE_SEGMENTS): Vec3[] {
+  const pts: Vec3[] = [];
+  for (let i = 0; i < segments; i += 1) {
+    const a = (i / segments) * Math.PI * 2;
+    pts.push({
+      x: center.x + Math.cos(a) * radius,
+      y: center.y + Math.sin(a) * radius,
+      z: center.z,
+    });
+  }
+  return pts;
 }
 
 function drawScene(
@@ -42,24 +84,27 @@ function drawScene(
     return;
   }
 
-  const targetRadius = TUNING.target.targetRadius;
-  const scale =
-    (Math.min(width, height) * (1 - VIEW_MARGIN_RATIO)) / (VIEW_RADIUS * 2);
-  const centerX = width / 2;
-  // 照準域（論理半径 VIEW_RADIUS）が縦方向でも見切れないよう中心をクランプする
-  const halfViewHeight = VIEW_RADIUS * scale;
-  const minCenterY = halfViewHeight;
-  const maxCenterY = height - halfViewHeight;
-  const centerY =
-    maxCenterY >= minCenterY
-      ? Math.min(maxCenterY, Math.max(minCenterY, height * CENTER_Y_RATIO))
-      : height / 2;
-  const toScreenX = (x: number): number => centerX + x * scale;
-  const toScreenY = (y: number): number => centerY + y * scale;
-  const aimScreenX = toScreenX(sim.aimX);
-  const aimScreenY = toScreenY(sim.aimY);
+  const yawRad = sim.yawRad ?? 0;
+  const pitchRad = sim.pitchRad ?? 0;
+  const camera = createCamera3D({
+    yawRad,
+    pitchRad,
+    verticalFovDeg: TUNING.camera.verticalFovDeg,
+  });
+  const viewport = { width, height };
+  const focal = focalLengthPx(camera, viewport);
+  const target = defaultTargetGeometry();
 
-  // 暗色の射撃場背景
+  const halfW = TUNING.camera.roomWidth / 2;
+  const ceilY = TUNING.camera.roomHeight;
+  const backZ = TUNING.camera.roomDepth;
+  const frontZ = 0.2;
+  const floorY = 0;
+  const targetZ = target.center.z;
+  const targetR = target.radius;
+  const overheat = sim.heatRatio >= TUNING.heat.overheatThreshold;
+
+  // 暗色の背景（隙間の保険）
   const gradient = ctx.createLinearGradient(0, 0, 0, height);
   gradient.addColorStop(0, '#020617');
   gradient.addColorStop(0.6, '#0f172a');
@@ -67,104 +112,380 @@ function drawScene(
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, width, height);
 
-  // 床の補助ライン
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
-  ctx.lineWidth = 1;
-  const floorStartY = centerY + targetRadius * scale * 1.15;
-  ctx.beginPath();
-  ctx.moveTo(0, floorStartY);
-  ctx.lineTo(width, floorStartY);
-  ctx.stroke();
+  const items: PolyItem[] = [];
+  const surface = (pts: readonly Vec3[], fill: Rgb, alpha = 1, layer = 0): void => {
+    items.push({ pts, fill, alpha, strokeAlpha: 0, lineWidth: 1, layer });
+  };
+  const line = (
+    pts: readonly Vec3[],
+    stroke: Rgb,
+    alpha = 0.6,
+    lineWidth = 1.2,
+    layer = 2,
+  ): void => {
+    items.push({ pts, alpha: 1, stroke, strokeAlpha: alpha, lineWidth, layer });
+  };
+  const quadOnWallX = (x: number, z0: number, z1: number, y0: number, y1: number): Vec3[] => [
+    { x, y: y0, z: z0 },
+    { x, y: y0, z: z1 },
+    { x, y: y1, z: z1 },
+    { x, y: y1, z: z0 },
+  ];
+  const quadOnCeiling = (x0: number, x1: number, z0: number, z1: number, y: number): Vec3[] => [
+    { x: x0, y, z: z0 },
+    { x: x1, y, z: z0 },
+    { x: x1, y, z: z1 },
+    { x: x0, y, z: z1 },
+  ];
 
-  // 同心円ターゲット（半透明の面 + 輪）
+  // --- 射撃場の箱（床・天井・奥壁・左右壁） ---
+  surface(
+    [
+      { x: -halfW, y: floorY, z: frontZ },
+      { x: halfW, y: floorY, z: frontZ },
+      { x: halfW, y: floorY, z: backZ },
+      { x: -halfW, y: floorY, z: backZ },
+    ],
+    [42, 47, 58],
+  );
+  surface(
+    [
+      { x: -halfW, y: ceilY, z: frontZ },
+      { x: halfW, y: ceilY, z: frontZ },
+      { x: halfW, y: ceilY, z: backZ },
+      { x: -halfW, y: ceilY, z: backZ },
+    ],
+    [26, 30, 40],
+  );
+  surface(
+    [
+      { x: -halfW, y: floorY, z: backZ },
+      { x: halfW, y: floorY, z: backZ },
+      { x: halfW, y: ceilY, z: backZ },
+      { x: -halfW, y: ceilY, z: backZ },
+    ],
+    [52, 58, 74],
+  );
+  surface(quadOnWallX(-halfW, frontZ, backZ, floorY, ceilY), [44, 50, 64]);
+  surface(quadOnWallX(halfW, frontZ, backZ, floorY, ceilY), [38, 44, 58]);
+
+  // --- 床ライン（等間隔の横断線・縦線・レーン／距離マーク） ---
+  for (let z = 1; z < backZ; z += 1) {
+    line(
+      [
+        { x: -halfW, y: floorY + 0.01, z },
+        { x: halfW, y: floorY + 0.01, z },
+      ],
+      [148, 163, 184],
+      0.34,
+      1,
+    );
+  }
+  for (let x = -3; x <= 3; x += 1) {
+    line(
+      [
+        { x, y: floorY + 0.01, z: frontZ },
+        { x, y: floorY + 0.01, z: backZ },
+      ],
+      [148, 163, 184],
+      x === 0 ? 0.4 : 0.2,
+      1,
+    );
+  }
+  // 射線レーン（的半径幅）とその横断ティック
+  for (const laneX of [-targetR, targetR]) {
+    line(
+      [
+        { x: laneX, y: floorY + 0.02, z: 0.4 },
+        { x: laneX, y: floorY + 0.02, z: targetZ },
+      ],
+      [251, 191, 36],
+      0.55,
+      1.6,
+    );
+  }
+  for (let z = 1; z < targetZ; z += 1) {
+    line(
+      [
+        { x: -targetR, y: floorY + 0.02, z },
+        { x: targetR, y: floorY + 0.02, z },
+      ],
+      [251, 191, 36],
+      0.4,
+      1.2,
+    );
+  }
+
+  // --- 左右壁パネル・柱 ---
+  for (const side of [-1, 1] as const) {
+    const x = side * (halfW - 0.01);
+    for (let z = 1.5; z < backZ; z += 1) {
+      line(
+        [
+          { x, y: floorY, z },
+          { x, y: ceilY, z },
+        ],
+        [148, 163, 184],
+        0.34,
+        1,
+      );
+    }
+    line(
+      [
+        { x, y: 1.7, z: frontZ },
+        { x, y: 1.7, z: backZ },
+      ],
+      [148, 163, 184],
+      0.38,
+      1,
+    );
+    line(
+      [
+        { x, y: 2.8, z: frontZ },
+        { x, y: 2.8, z: backZ },
+      ],
+      [148, 163, 184],
+      0.16,
+      1,
+    );
+    for (const pillarZ of [2, 4, 6]) {
+      surface(
+        quadOnWallX(side * (halfW - 0.03), pillarZ - 0.28, pillarZ + 0.28, floorY, ceilY),
+        [64, 72, 90],
+        1,
+        1,
+      );
+    }
+  }
+
+  // --- 奥壁パネル ---
+  for (const x of [-2, 0, 2]) {
+    line(
+      [
+        { x, y: floorY, z: backZ - 0.01 },
+        { x, y: ceilY, z: backZ - 0.01 },
+      ],
+      [148, 163, 184],
+      0.25,
+      1,
+    );
+  }
+  for (const y of [1.7, 2.6]) {
+    line(
+      [
+        { x: -halfW, y, z: backZ - 0.01 },
+        { x: halfW, y, z: backZ - 0.01 },
+      ],
+      [148, 163, 184],
+      0.25,
+      1,
+    );
+  }
+
+  // --- 天井照明パネル ---
+  for (const x of [-1.8, 1.8]) {
+    line(
+      [
+        { x, y: ceilY - 0.01, z: frontZ },
+        { x, y: ceilY - 0.01, z: backZ },
+      ],
+      [148, 163, 184],
+      0.2,
+      1,
+    );
+  }
+  for (const zc of [2.7, 4.7, 6.5]) {
+    surface(quadOnCeiling(-1.15, 1.15, zc - 0.55, zc + 0.55, ceilY - 0.02), [150, 172, 198], 0.95, 3);
+    surface(quadOnCeiling(-0.9, 0.9, zc - 0.38, zc + 0.38, ceilY - 0.035), [196, 214, 230], 1, 3);
+  }
+
+  // --- 的スタンド（台座・支柱・斜材・横桟） ---
+  surface(
+    [
+      { x: -0.7, y: floorY + 0.015, z: targetZ - 0.45 },
+      { x: 0.7, y: floorY + 0.015, z: targetZ - 0.45 },
+      { x: 0.7, y: floorY + 0.015, z: targetZ + 0.45 },
+      { x: -0.7, y: floorY + 0.015, z: targetZ + 0.45 },
+    ],
+    [74, 82, 98],
+    1,
+    4,
+  );
+  surface(
+    [
+      { x: -0.5, y: 0.62, z: targetZ - 0.06 },
+      { x: 0.5, y: 0.62, z: targetZ - 0.06 },
+      { x: 0.5, y: 0.78, z: targetZ - 0.06 },
+      { x: -0.5, y: 0.78, z: targetZ - 0.06 },
+    ],
+    [70, 78, 94],
+    1,
+    4,
+  );
+  surface(
+    [
+      { x: -0.11, y: floorY, z: targetZ - 0.06 },
+      { x: 0.11, y: floorY, z: targetZ - 0.06 },
+      { x: 0.11, y: 0.72, z: targetZ - 0.06 },
+      { x: -0.11, y: 0.72, z: targetZ - 0.06 },
+    ],
+    [88, 98, 116],
+    1,
+    4,
+  );
+  surface(
+    [
+      { x: 0.11, y: floorY, z: targetZ - 0.06 },
+      { x: 0.11, y: floorY, z: targetZ + 0.14 },
+      { x: 0.11, y: 0.72, z: targetZ + 0.14 },
+      { x: 0.11, y: 0.72, z: targetZ - 0.06 },
+    ],
+    [56, 64, 80],
+    1,
+    4,
+  );
+  for (const side of [-1, 1] as const) {
+    line(
+      [
+        { x: 0, y: 0.72, z: targetZ + 0.04 },
+        { x: side * 0.62, y: floorY + 0.02, z: targetZ + 0.4 },
+      ],
+      [120, 132, 152],
+      0.8,
+      2,
+      4,
+    );
+    line(
+      [
+        { x: 0, y: 0.72, z: targetZ + 0.04 },
+        { x: side * 0.62, y: floorY + 0.02, z: targetZ - 0.35 },
+      ],
+      [120, 132, 152],
+      0.6,
+      1.6,
+      4,
+    );
+  }
+
+  // --- 3D 的（同心円リング＋ブルズアイ） ---
+  surface(circlePoints(target.center, targetR), overheat ? [70, 22, 22] : [24, 33, 52], 0.97, 3);
+  for (const ratio of RING_RATIOS) {
+    const isOuter = ratio === 1;
+    const isInner = ratio === 0.2;
+    items.push({
+      pts: circlePoints(target.center, targetR * ratio),
+      alpha: 1,
+      stroke: isInner ? [251, 191, 36] : [226, 232, 240],
+      strokeAlpha: isInner ? 0.9 : 0.75,
+      lineWidth: isOuter ? 2.2 : 1.4,
+      layer: 3,
+    });
+  }
+  surface(
+    circlePoints(target.center, targetR * TUNING.target.bullseyeRatio),
+    [245, 158, 11],
+    1,
+    3,
+  );
+  const crossLen = targetR * 0.08;
+  line(
+    [
+      { x: target.center.x - crossLen, y: target.center.y, z: targetZ + 0.01 },
+      { x: target.center.x + crossLen, y: target.center.y, z: targetZ + 0.01 },
+    ],
+    [148, 163, 184],
+    0.7,
+    1,
+    3,
+  );
+  line(
+    [
+      { x: target.center.x, y: target.center.y - crossLen, z: targetZ + 0.01 },
+      { x: target.center.x, y: target.center.y + crossLen, z: targetZ + 0.01 },
+    ],
+    [148, 163, 184],
+    0.7,
+    1,
+    3,
+  );
+
+  // --- 深度順（奥→手前）にソートして描画 ---
+  interface RenderItem {
+    item: PolyItem;
+    screen: { x: number; y: number }[];
+    depth: number;
+  }
+  const renderList: RenderItem[] = [];
+  for (const item of items) {
+    const screen: { x: number; y: number }[] = [];
+    let depthSum = 0;
+    let valid = true;
+    for (const pt of item.pts) {
+      const projected = projectPoint(camera, pt, viewport);
+      if (!projected) {
+        valid = false;
+        break;
+      }
+      screen.push(projected);
+      depthSum += projected.depth;
+    }
+    if (valid && screen.length > 0) {
+      renderList.push({ item, screen, depth: depthSum / screen.length });
+    }
+  }
+  renderList.sort((a, b) => b.depth - a.depth || a.item.layer - b.item.layer);
+
   ctx.save();
   try {
-    ctx.beginPath();
-    ctx.arc(centerX, centerY, targetRadius * scale, 0, Math.PI * 2);
-    ctx.fillStyle =
-      sim.heatRatio >= TUNING.heat.overheatThreshold
-        ? 'rgba(69, 10, 10, 0.72)'
-        : 'rgba(15, 23, 42, 0.78)';
-    ctx.fill();
-
-    for (const ratio of RING_RATIOS) {
+    for (const { item, screen, depth } of renderList) {
       ctx.beginPath();
-      ctx.arc(centerX, centerY, targetRadius * ratio * scale, 0, Math.PI * 2);
-      ctx.strokeStyle =
-        ratio === 0.2
-          ? 'rgba(251, 191, 36, 0.85)'
-          : 'rgba(226, 232, 240, 0.55)';
-      ctx.lineWidth = ratio === 1 ? 2 : 1.25;
-      ctx.stroke();
+      ctx.moveTo(screen[0].x, screen[0].y);
+      for (let i = 1; i < screen.length; i += 1) {
+        ctx.lineTo(screen[i].x, screen[i].y);
+      }
+      if (item.fill) {
+        ctx.closePath();
+        ctx.fillStyle = shadedColor(item.fill, depth, item.alpha);
+        ctx.fill();
+      }
+      if (item.stroke) {
+        ctx.closePath();
+        ctx.strokeStyle = shadedColor(item.stroke, depth, item.strokeAlpha);
+        ctx.lineWidth = item.lineWidth;
+        ctx.stroke();
+      }
     }
-
-    // ブルズアイ強調
-    ctx.beginPath();
-    ctx.arc(
-      centerX,
-      centerY,
-      targetRadius * TUNING.target.bullseyeRatio * scale,
-      0,
-      Math.PI * 2,
-    );
-    ctx.fillStyle = '#f59e0b';
-    ctx.fill();
-    ctx.strokeStyle = '#fde68a';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    // 中心クロス
-    const crossLen = targetRadius * scale * 0.08;
-    ctx.beginPath();
-    ctx.moveTo(centerX - crossLen, centerY);
-    ctx.lineTo(centerX + crossLen, centerY);
-    ctx.moveTo(centerX, centerY - crossLen);
-    ctx.lineTo(centerX, centerY + crossLen);
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.7)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
   } finally {
     ctx.restore();
   }
 
-  // 着弾痕（リングバッファ）
+  // --- 着弾痕（的平面上に固定され、カメラと一緒に動く） ---
   ctx.save();
   try {
     for (const impact of sim.impacts) {
-      const x = toScreenX(impact.x);
-      const y = toScreenY(impact.y);
+      const world = logicalToWorldOnTarget(impact.x, impact.y, target);
+      const projected = projectPoint(camera, world, viewport);
+      if (!projected) {
+        continue;
+      }
       const dist = Math.hypot(impact.x, impact.y);
-      const inside = dist <= targetRadius;
+      const inside = dist <= TUNING.target.targetRadius;
+      const dotR = Math.max(1.8, (focal * 0.028) / projected.depth);
       ctx.beginPath();
-      ctx.arc(x, y, Math.max(2, scale * 2.2), 0, Math.PI * 2);
-      ctx.fillStyle = impact.isBullseye
-        ? '#fbbf24'
-        : inside
-          ? 'rgba(248, 250, 252, 0.9)'
-          : 'rgba(100, 116, 139, 0.8)';
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(x, y, Math.max(3.5, scale * 4.5), 0, Math.PI * 2);
+      ctx.arc(projected.x, projected.y, dotR * 1.8, 0, Math.PI * 2);
       ctx.strokeStyle = impact.isBullseye
         ? 'rgba(251, 191, 36, 0.8)'
         : 'rgba(226, 232, 240, 0.35)';
       ctx.lineWidth = 1;
       ctx.stroke();
-    }
-  } finally {
-    ctx.restore();
-  }
-
-  // 薬莢パーティクル（リングバッファ）
-  ctx.save();
-  try {
-    ctx.fillStyle = '#f59e0b';
-    const shellW = Math.max(2, scale * 3);
-    const shellH = Math.max(1.5, scale * 1.8);
-    for (const shell of sim.shells) {
-      const x = toScreenX(shell.x);
-      const y = toScreenY(shell.y);
-      ctx.fillRect(x - shellW / 2, y - shellH / 2, shellW, shellH);
+      ctx.beginPath();
+      ctx.arc(projected.x, projected.y, dotR, 0, Math.PI * 2);
+      ctx.fillStyle = impact.isBullseye
+        ? '#fbbf24'
+        : inside
+          ? 'rgba(248, 250, 252, 0.92)'
+          : 'rgba(100, 116, 139, 0.85)';
+      ctx.fill();
     }
   } finally {
     ctx.restore();
@@ -173,41 +494,69 @@ function drawScene(
   // マズルフラッシュ（着弾点の星形）
   if (sim.muzzleFlashRatio > 0 && sim.impacts.length > 0) {
     const last = sim.impacts[sim.impacts.length - 1];
-    const x = toScreenX(last.x);
-    const y = toScreenY(last.y);
-    const r = Math.max(6, scale * 10) * sim.muzzleFlashRatio;
-    ctx.save();
-    try {
-      ctx.globalAlpha = sim.muzzleFlashRatio;
-      ctx.fillStyle = '#fbbf24';
-      ctx.beginPath();
-      for (let i = 0; i < 8; i += 1) {
-        const angle = (i * Math.PI) / 4;
-        const spike = i % 2 === 0 ? r : r * 0.4;
-        const px = x + Math.cos(angle) * spike;
-        const py = y + Math.sin(angle) * spike;
-        if (i === 0) {
-          ctx.moveTo(px, py);
-        } else {
-          ctx.lineTo(px, py);
+    const world = logicalToWorldOnTarget(last.x, last.y, target);
+    const projected = projectPoint(camera, world, viewport);
+    if (projected) {
+      const r = Math.max(6, (focal * 0.09) / projected.depth) * sim.muzzleFlashRatio;
+      ctx.save();
+      try {
+        ctx.globalAlpha = sim.muzzleFlashRatio;
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        for (let i = 0; i < 8; i += 1) {
+          const angle = (i * Math.PI) / 4;
+          const spike = i % 2 === 0 ? r : r * 0.4;
+          const px = projected.x + Math.cos(angle) * spike;
+          const py = projected.y + Math.sin(angle) * spike;
+          if (i === 0) {
+            ctx.moveTo(px, py);
+          } else {
+            ctx.lineTo(px, py);
+          }
         }
+        ctx.closePath();
+        ctx.fill();
+      } finally {
+        ctx.restore();
       }
-      ctx.closePath();
-      ctx.fill();
-    } finally {
-      ctx.restore();
     }
   }
 
-  // 武器モデル描画（手前レイヤー。オフスクリーン経由で合成）
+  // HUD 可読性のための上部スクリム（明るい天井照明が背後でも文字を保つ）
+  const scrim = ctx.createLinearGradient(0, 0, 0, height * 0.18);
+  scrim.addColorStop(0, 'rgba(2, 6, 23, 0.62)');
+  scrim.addColorStop(1, 'rgba(2, 6, 23, 0)');
+  ctx.fillStyle = scrim;
+  ctx.fillRect(0, 0, width, height * 0.18);
+
+  // 薬莢パーティクル（手元の排出ポート付近を画面空間で描く）
+  ctx.save();
+  try {
+    ctx.fillStyle = '#f59e0b';
+    const shellScale = clamp(Math.min(width, height) / 500, 0.5, 1.2);
+    const shellOriginX = width * 0.57;
+    const shellOriginY = height * 0.8 + sim.recoilKickOffsetY;
+    const shellW = Math.max(2, 3 * shellScale);
+    const shellH = Math.max(1.5, 1.8 * shellScale);
+    for (const shell of sim.shells) {
+      const x = shellOriginX + shell.x * shellScale;
+      const y = shellOriginY + (shell.y - TUNING.target.targetRadius * 1.3) * shellScale;
+      ctx.fillRect(x - shellW / 2, y - shellH / 2, shellW, shellH);
+    }
+  } finally {
+    ctx.restore();
+  }
+
+  // 武器モデル描画（手前レイヤー。カメラのスウェイを仮想照準へ写して追従させる）
   const weaponBaseX = width / 2;
   const weaponBaseY = height * 0.82 + sim.recoilKickOffsetY;
+  const virtualAimX = clamp(width / 2 + yawRad * width * 0.7, width * 0.12, width * 0.88);
+  const virtualAimY = clamp(height / 2 - pitchRad * height * 0.7, height * 0.1, height * 0.85);
   const barrelAngleRad =
-    Math.atan2(aimScreenY - weaponBaseY, aimScreenX - weaponBaseX) +
-    Math.PI / 2;
+    Math.atan2(virtualAimY - weaponBaseY, virtualAimX - weaponBaseX) + Math.PI / 2;
   const renderState: WeaponRenderState = {
-    aimX: aimScreenX,
-    aimY: aimScreenY,
+    aimX: virtualAimX,
+    aimY: virtualAimY,
     barrelAngleRad,
     spinRatio: sim.spinRatio,
     barrelSpinRad: sim.barrelSpinRad,
@@ -237,32 +586,33 @@ function drawScene(
     renderer.render(ctx, renderState);
   }
 
-  // 動的照準レティクル（スピン/ヒートで拡張）
+  // 照準レティクルは画面中央に固定（カメラが動いて的を捉える）
+  const centreX = width / 2;
+  const centreY = height / 2;
   const reticleRadius =
-    Math.max(8, targetRadius * scale * 0.07) *
+    Math.max(10, Math.min(width, height) * 0.045) *
     (1 + sim.spinRatio * 0.35 + sim.heatRatio * 0.5);
-  const overheat = sim.heatRatio >= TUNING.heat.overheatThreshold;
   ctx.save();
   try {
     ctx.strokeStyle = overheat ? '#f87171' : '#fbbf24';
     ctx.lineWidth = 1.75;
     ctx.beginPath();
-    ctx.arc(aimScreenX, aimScreenY, reticleRadius, 0, Math.PI * 2);
+    ctx.arc(centreX, centreY, reticleRadius, 0, Math.PI * 2);
     ctx.stroke();
     const tick = reticleRadius * 0.45;
     const gap = reticleRadius * 0.35;
     ctx.beginPath();
-    ctx.moveTo(aimScreenX - reticleRadius - tick, aimScreenY);
-    ctx.lineTo(aimScreenX - gap, aimScreenY);
-    ctx.moveTo(aimScreenX + gap, aimScreenY);
-    ctx.lineTo(aimScreenX + reticleRadius + tick, aimScreenY);
-    ctx.moveTo(aimScreenX, aimScreenY - reticleRadius - tick);
-    ctx.lineTo(aimScreenX, aimScreenY - gap);
-    ctx.moveTo(aimScreenX, aimScreenY + gap);
-    ctx.lineTo(aimScreenX, aimScreenY + reticleRadius + tick);
+    ctx.moveTo(centreX - reticleRadius - tick, centreY);
+    ctx.lineTo(centreX - gap, centreY);
+    ctx.moveTo(centreX + gap, centreY);
+    ctx.lineTo(centreX + reticleRadius + tick, centreY);
+    ctx.moveTo(centreX, centreY - reticleRadius - tick);
+    ctx.lineTo(centreX, centreY - gap);
+    ctx.moveTo(centreX, centreY + gap);
+    ctx.lineTo(centreX, centreY + reticleRadius + tick);
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(aimScreenX, aimScreenY, 1.8, 0, Math.PI * 2);
+    ctx.arc(centreX, centreY, 1.8, 0, Math.PI * 2);
     ctx.fillStyle = '#fef3c7';
     ctx.fill();
   } finally {
@@ -271,8 +621,8 @@ function drawScene(
 }
 
 /**
- * Canvas2D 射撃場。論理座標（中心 (0,0) / 的半径・照準範囲）と
- * devicePixelRatio を分離し、ResizeObserver で追従する。
+ * Canvas2D 射撃場。3D 透視カメラで射撃場を描き、devicePixelRatio を
+ * ResizeObserver で追従する。
  */
 export default function RangeCanvas({
   simRef,
@@ -349,7 +699,6 @@ export default function RangeCanvas({
       if (!sim || !renderer) {
         return;
       }
-      // ResizeObserver が無い環境向けフォールバック
       const cssWidth = canvas.clientWidth || sizeRef.current.cssWidth;
       const cssHeight = canvas.clientHeight || sizeRef.current.cssHeight;
       if (
