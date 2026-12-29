@@ -1,17 +1,18 @@
 {
   "name": "minigun-recoil",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit -p tsconfig.json && vite build",
+    "build": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.worker.json && vite build",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.worker.json",
     "test": "vitest run",
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
+    "@cf-wasm/resvg": "^0.5.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },

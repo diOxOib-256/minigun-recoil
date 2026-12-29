@@ -98,6 +98,30 @@ describe('ResultSummary', () => {
     expect(await screen.findByText('コピー済')).toBeInTheDocument();
   });
 
+  it('Xで共有リンクがスコア・モード入りの投稿URLを新タブで開く', () => {
+    const summary = makeSummary();
+    render(
+      <ResultSummary
+        summary={summary}
+        isNewBest={false}
+        onRetry={vi.fn()}
+        onTitle={vi.fn()}
+      />,
+    );
+    const link = screen.getByRole('link', { name: 'Xで共有' });
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link.getAttribute('rel')).toContain('noopener');
+    const href = new URL(link.getAttribute('href') ?? '');
+    expect(href.origin + href.pathname).toBe('https://x.com/intent/post');
+    expect(href.searchParams.get('text')).toContain(
+      `100発モードでスコア${summary.totalScore.toFixed(3)}でした`,
+    );
+    expect(href.searchParams.get('text')).toContain('#ミニガン反動制御');
+    expect(href.searchParams.get('url')).toBe(
+      `${window.location.origin}/?s=${summary.totalScore.toFixed(3)}&m=burst100`,
+    );
+  });
+
   it('リトライとタイトルのボタンを押下できる', () => {
     const onRetry = vi.fn();
     const onTitle = vi.fn();

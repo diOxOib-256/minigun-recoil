@@ -2,6 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import RangeBackground from './RangeBackground.tsx';
 import { TUNING } from '../config/tuning.ts';
 import { formatScore, getBestDiffLabel } from '../engine/scoringEngine.ts';
+import {
+  buildShareParams,
+  buildShareUrl,
+  buildXIntentUrl,
+} from '../lib/share.ts';
 import type { RunSummary } from '../types/scoreAttack.ts';
 
 export interface ResultSummaryProps {
@@ -90,6 +95,15 @@ export default function ResultSummary({
   const diffLabel =
     previousBest !== undefined
       ? getBestDiffLabel(summary.totalScore, previousBest)
+      : null;
+
+  const shareParams = buildShareParams(summary);
+  const xShareUrl =
+    shareParams !== null
+      ? buildXIntentUrl(
+          shareParams,
+          buildShareUrl(window.location.origin, shareParams),
+        )
       : null;
 
   return (
@@ -229,6 +243,16 @@ export default function ResultSummary({
           >
             リトライ
           </button>
+          {xShareUrl !== null ? (
+            <a
+              href={xShareUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="metal-btn rounded-md px-4 py-2 text-sm text-slate-100"
+            >
+              Xで共有
+            </a>
+          ) : null}
           <button
             type="button"
             className="metal-btn rounded-md px-4 py-2 text-sm text-slate-100"
