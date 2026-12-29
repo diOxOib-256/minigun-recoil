@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import ResultSummary from './ResultSummary.tsx';
 import { createShotRecord, summarizeRun } from '../engine/scoringEngine.ts';
 import type { RunSummary } from '../types/scoreAttack.ts';
@@ -16,10 +16,6 @@ function makeSummary(): RunSummary {
     shots,
   });
 }
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
 
 describe('ResultSummary', () => {
   it('背景は実際の訓練場Canvasを使い金属パネルに収める', () => {
@@ -71,31 +67,19 @@ describe('ResultSummary', () => {
     expect(screen.getByText('NEW BEST')).toBeInTheDocument();
   });
 
-  it('共有コピーがクリップボードへスコア文をコピーし完了を表示する', async () => {
-    const summary = makeSummary();
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText },
-      configurable: true,
-    });
-
+  it('ボタンはリトライとタイトルのみでX共有はリンクで残る', () => {
     render(
       <ResultSummary
-        summary={summary}
+        summary={makeSummary()}
         isNewBest={false}
         onRetry={vi.fn()}
         onTitle={vi.fn()}
       />,
     );
-
-    fireEvent.click(screen.getByText('共有コピー'));
-
-    await waitFor(() => {
-      expect(writeText).toHaveBeenCalledWith(
-        `ミニガン反動制御 ${summary.totalScore.toFixed(3)}`,
-      );
-    });
-    expect(await screen.findByText('コピー済')).toBeInTheDocument();
+    expect(
+      screen.getAllByRole('button').map((button) => button.textContent),
+    ).toEqual(['リトライ', 'タイトル']);
+    expect(screen.getByRole('link', { name: 'Xで共有' })).toBeInTheDocument();
   });
 
   it('Xで共有リンクがスコア・モード入りの投稿URLを新タブで開く', () => {

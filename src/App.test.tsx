@@ -16,20 +16,20 @@ import {
   SENSITIVITY_STORAGE_KEY,
 } from './lib/sensitivityStore.ts';
 
-describe('App (v0.7.0)', () => {
+describe('App (v0.7.1)', () => {
   beforeEach(() => {
     clearHighScores();
     clearSensitivitySettings();
     clearAudioSettings();
   });
 
-  it('APP_VERSION は v0.7.0', () => {
-    expect(APP_VERSION).toBe('v0.7.0');
+  it('APP_VERSION は v0.7.1', () => {
+    expect(APP_VERSION).toBe('v0.7.1');
   });
 
   it('タイトル背景は実際の訓練場Canvasを使い金属パネルに収める', () => {
     const { container } = render(<App />);
-    expect(screen.getByText('v0.7.0')).toBeInTheDocument();
+    expect(screen.getByText('v0.7.1')).toBeInTheDocument();
     // 背景プレビュー用の射撃場Canvasが1つある（HUD・レティクルは出ない）
     expect(container.querySelectorAll('canvas[aria-label="射撃場"]')).toHaveLength(1);
     expect(screen.queryByLabelText('ゲーム画面')).not.toBeInTheDocument();
@@ -39,7 +39,7 @@ describe('App (v0.7.0)', () => {
   it('タイトルとバージョン、モード/入力方式選択肢を表示する', () => {
     render(<App />);
     expect(screen.getByText('ミニガン反動制御')).toBeInTheDocument();
-    expect(screen.getByText('v0.7.0')).toBeInTheDocument();
+    expect(screen.getByText('v0.7.1')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '100発' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '15秒' })).toBeInTheDocument();
     expect(

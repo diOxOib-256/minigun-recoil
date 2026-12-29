@@ -1,4 +1,3 @@
-import { useEffect, useRef, useState } from 'react';
 import RangeBackground from './RangeBackground.tsx';
 import { TUNING } from '../config/tuning.ts';
 import { formatScore, getBestDiffLabel } from '../engine/scoringEngine.ts';
@@ -22,8 +21,6 @@ export interface ResultSummaryProps {
 
 /** 着弾散らばりSVGの表示半径（論理座標） */
 const VIEW_RADIUS = TUNING.target.targetRadius * 1.2;
-/** コピー完了表示の保持時間（ミリ秒） */
-const COPIED_FEEDBACK_MS = 1500;
 /** 同心円の半径比率 */
 const RING_RATIOS = [1, 0.8, 0.6, 0.4, 0.2] as const;
 
@@ -45,53 +42,6 @@ export default function ResultSummary({
   onRetry,
   onTitle,
 }: ResultSummaryProps) {
-  const [copied, setCopied] = useState(false);
-  const timerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current);
-      }
-    };
-  }, []);
-
-  const handleCopy = async (): Promise<void> => {
-    const text = `ミニガン反動制御 ${formatScore(summary.totalScore)}`;
-    let success = false;
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-        success = true;
-      }
-    } catch {
-      success = false;
-    }
-    if (!success) {
-      try {
-        const textarea = document.createElement('textarea');
-        textarea.value = text;
-        textarea.style.position = 'fixed';
-        textarea.style.opacity = '0';
-        document.body.appendChild(textarea);
-        textarea.select();
-        success = document.execCommand('copy');
-        document.body.removeChild(textarea);
-      } catch {
-        success = false;
-      }
-    }
-    if (success) {
-      setCopied(true);
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current);
-      }
-      timerRef.current = window.setTimeout(() => {
-        setCopied(false);
-      }, COPIED_FEEDBACK_MS);
-    }
-  };
-
   const diffLabel =
     previousBest !== undefined
       ? getBestDiffLabel(summary.totalScore, previousBest)
@@ -256,23 +206,11 @@ export default function ResultSummary({
           <button
             type="button"
             className="metal-btn rounded-md px-4 py-2 text-sm text-slate-100"
-            onClick={() => {
-              void handleCopy();
-            }}
-          >
-            共有コピー
-          </button>
-          <button
-            type="button"
-            className="metal-btn rounded-md px-4 py-2 text-sm text-slate-100"
             onClick={onTitle}
           >
             タイトル
           </button>
         </div>
-        <span aria-live="polite" className="h-4 text-xs text-emerald-300">
-          {copied ? 'コピー済' : ''}
-        </span>
       </div>
     </main>
   );
