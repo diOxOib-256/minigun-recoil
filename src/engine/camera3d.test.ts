@@ -230,3 +230,63 @@ describe('camera3d: 視野角クランプ', () => {
     expect(TUNING.camera.radPerLogicalUnit).toBeCloseTo(expected, 12);
   });
 });
+
+import { circlePointsOnPlane, raycastRoom } from './camera3d.ts';
+
+describe('camera3d: 背景レイキャストと面上の円', () => {
+  const origin = { x: 0, y: 1.6, z: 0 };
+
+  it('正面レイは奥壁に当たる', () => {
+    const hit = raycastRoom(origin, { x: 0, y: 0, z: 1 });
+    expect(hit).not.toBeNull();
+    expect(hit?.normal).toEqual({ x: 0, y: 0, z: -1 });
+    expect(hit?.point.z).toBeCloseTo(TUNING.camera.roomDepth);
+    expect(hit?.distance).toBeCloseTo(TUNING.camera.roomDepth);
+  });
+
+  it('下向きレイは床に当たる', () => {
+    const hit = raycastRoom(origin, { x: 0, y: -1, z: 0.4 });
+    expect(hit?.normal).toEqual({ x: 0, y: 1, z: 0 });
+    expect(hit?.point.y).toBeCloseTo(0);
+  });
+
+  it('右向きレイは右壁に当たる', () => {
+    const hit = raycastRoom(origin, { x: 1, y: 0.1, z: 0.5 });
+    expect(hit?.normal).toEqual({ x: -1, y: 0, z: 0 });
+    expect(hit?.point.x).toBeCloseTo(TUNING.camera.roomWidth / 2);
+  });
+
+  it('面上の円の点は全てその平面上・中心から等距離にある', () => {
+    const center = { x: 0, y: 0, z: TUNING.camera.roomDepth };
+    const pts = circlePointsOnPlane(center, { x: 0, y: 0, z: 1 }, 0.03, 20);
+    expect(pts).toHaveLength(20);
+    for (const p of pts) {
+      expect(Math.hypot(p.x - center.x, p.y - center.y, p.z - center.z)).toBeCloseTo(0.03, 10);
+      expect(p.z).toBeCloseTo(center.z, 10);
+    }
+  });
+
+  it('斜め面（床）の円は投影すると縦に潰れて楕円になる', () => {
+    const camera = createCamera3D();
+    // 床上の点（斜め面）と奥壁上の点（正面に近い面）で同じ半径の円を投影する
+    const floorPts = circlePointsOnPlane({ x: 0, y: 0, z: 4 }, { x: 0, y: 1, z: 0 }, 0.03, 32);
+    const floorScreen = floorPts.map((p) => projectPoint(camera, p, VP));
+    expect(floorScreen.every(Boolean)).toBe(true);
+    const xs = floorScreen.map((p) => p?.x ?? 0);
+    const ys = floorScreen.map((p) => p?.y ?? 0);
+    const w = Math.max(...xs) - Math.min(...xs);
+    const h = Math.max(...ys) - Math.min(...ys);
+    expect(w).toBeGreaterThan(h * 1.5);
+  });
+
+  it('遠い面の円は投影サイズが小さくなる', () => {
+    const camera = createCamera3D();
+    const span = (z: number): number => {
+      const pts = circlePointsOnPlane({ x: 0, y: 1.6, z }, { x: 0, y: 0, z: 1 }, 0.03, 32);
+      const screen = pts.map((p) => projectPoint(camera, p, VP));
+      const xs = screen.map((p) => p?.x ?? 0);
+      return Math.max(...xs) - Math.min(...xs);
+    };
+    expect(span(7.5)).toBeLessThan(span(4) * 0.7);
+  });
+});

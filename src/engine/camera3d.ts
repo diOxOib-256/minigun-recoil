@@ -341,3 +341,97 @@ export function clampCameraAngles(
 
 /** 論理座標 1 単位あたりの角度（rad）。反動キック・入力ドラッグの角度換算に使う。 */
 export const RAD_PER_LOGICAL_UNIT = TUNING.camera.radPerLogicalUnit;
+
+/** 背景面へのレイキャスト結果（交点・面法線・レイ媒介変数 t） */
+export interface RoomHit {
+  point: Vec3;
+  normal: Vec3;
+  distance: number;
+}
+
+/**
+ * レイと射撃場の箱内面（床・天井・奥壁・左右壁）の最初の交点を返す。
+ * 的の外側へ外れた弾痕を「背景のどの面に当たったか」として固定するために使う。
+ * 交点が無い／平行のみの場合は null。
+ */
+export function raycastRoom(origin: Vec3, direction: Vec3): RoomHit | null {
+  const dirLen = Math.hypot(direction.x, direction.y, direction.z);
+  if (!Number.isFinite(dirLen) || dirLen <= 0) {
+    return null;
+  }
+  const d = { x: direction.x / dirLen, y: direction.y / dirLen, z: direction.z / dirLen };
+  const halfW = TUNING.camera.roomWidth / 2;
+  const planes: Array<{ normal: Vec3; point: Vec3 }> = [
+    { normal: { x: 0, y: 1, z: 0 }, point: { x: 0, y: 0, z: 0 } },
+    { normal: { x: 0, y: -1, z: 0 }, point: { x: 0, y: TUNING.camera.roomHeight, z: 0 } },
+    { normal: { x: 0, y: 0, z: -1 }, point: { x: 0, y: 0, z: TUNING.camera.roomDepth } },
+    { normal: { x: 1, y: 0, z: 0 }, point: { x: -halfW, y: 0, z: 0 } },
+    { normal: { x: -1, y: 0, z: 0 }, point: { x: halfW, y: 0, z: 0 } },
+  ];
+  let best: RoomHit | null = null;
+  for (const plane of planes) {
+    const denom = dot(d, plane.normal);
+    if (Math.abs(denom) < 1e-9) {
+      continue;
+    }
+    const t = dot(sub(plane.point, origin), plane.normal) / denom;
+    if (!Number.isFinite(t) || t <= 0.05) {
+      continue;
+    }
+    // 交点がその面の矩形範囲内に収まるものだけを採用する
+    const p = {
+      x: origin.x + d.x * t,
+      y: origin.y + d.y * t,
+      z: origin.z + d.z * t,
+    };
+    const eps = 1e-6;
+    if (
+      p.x < -halfW - eps || p.x > halfW + eps ||
+      p.y < -eps || p.y > TUNING.camera.roomHeight + eps ||
+      p.z < -eps || p.z > TUNING.camera.roomDepth + eps
+    ) {
+      continue;
+    }
+    if (!best || t < best.distance) {
+      best = { point: p, normal: plane.normal, distance: t };
+    }
+  }
+  return best;
+}
+
+/**
+ * 法線 normal の平面上に中心 center・半径 radius の円周点を並べる。
+ * これを透視投影すると、距離で縮小し斜め面では潰れて楕円になる（背景弾痕用）。
+ */
+export function circlePointsOnPlane(
+  center: Vec3,
+  normal: Vec3,
+  radius: number,
+  segments = 20,
+): Vec3[] {
+  const n = normalize(normal);
+  // 法線と平行でない軸を1本選んで接線基底を作る
+  const helper: Vec3 = Math.abs(n.x) < 0.9 ? { x: 1, y: 0, z: 0 } : { x: 0, y: 1, z: 0 };
+  const tangent = normalize({
+    x: helper.x - n.x * dot(helper, n),
+    y: helper.y - n.y * dot(helper, n),
+    z: helper.z - n.z * dot(helper, n),
+  });
+  const bitangent = {
+    x: n.y * tangent.z - n.z * tangent.y,
+    y: n.z * tangent.x - n.x * tangent.z,
+    z: n.x * tangent.y - n.y * tangent.x,
+  };
+  const pts: Vec3[] = [];
+  for (let i = 0; i < segments; i += 1) {
+    const a = (i / segments) * Math.PI * 2;
+    const cos = Math.cos(a);
+    const sin = Math.sin(a);
+    pts.push({
+      x: center.x + radius * (cos * tangent.x + sin * bitangent.x),
+      y: center.y + radius * (cos * tangent.y + sin * bitangent.y),
+      z: center.z + radius * (cos * tangent.z + sin * bitangent.z),
+    });
+  }
+  return pts;
+}

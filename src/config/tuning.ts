@@ -101,6 +101,8 @@ export const TUNING = {
     maxShellParticles: 120,
     /** マズルフラッシュ表示時間（秒） */
     muzzleFlashSeconds: 0.045,
+    /** 背景面の弾痕を面上の円として描く半径（ワールド単位）。距離・角度で透視変形される */
+    backgroundImpactRadiusWorld: 0.03,
   },
 
   /** 3D 射撃場・透視カメラ（Phase 1） */

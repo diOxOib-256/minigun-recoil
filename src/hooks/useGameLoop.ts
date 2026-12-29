@@ -14,7 +14,10 @@ import {
   centerRayToTargetOffset,
   clampCameraAngles,
   createCamera3D,
+  getCameraBasis,
+  raycastRoom,
 } from '../engine/camera3d.ts';
+import type { Vec3 } from '../engine/camera3d.ts';
 import { sampleRecoil } from '../engine/recoilPattern.ts';
 import {
   createShotRecord,
@@ -35,6 +38,10 @@ export interface ImpactParticle {
   y: number;
   isBullseye: boolean;
   bornAtSec: number;
+  /** 的の外側のみ: 背景面へのレイキャスト交点。的上は未設定（従来表示を維持） */
+  surfacePoint?: Vec3;
+  /** 的の外側のみ: 交点の面法線 */
+  surfaceNormal?: Vec3;
 }
 
 /** 薬莢パーティクル（リングバッファで最大数まで保持） */
@@ -72,6 +79,8 @@ export interface GameSimState {
   fireAccumulator: number;
   overheatWarned: boolean;
   finished: boolean;
+  /** 意図しない中断で無効化されたラン。スコアは記録されず、リセット必須 */
+  invalidated: boolean;
   lastScore: number | null;
   totalScore: number;
   shots: ShotRecord[];
@@ -95,6 +104,54 @@ export interface GameSnapshot {
   remainingSeconds: number;
   effectiveInputMethod: InputMethod;
   finished: boolean;
+  /** 撃ち始めて終局まで止められない状態（HUD表示用） */
+  shootingLocked: boolean;
+  /** 意図しない中断で無効化された状態（HUD表示用） */
+  invalidated: boolean;
+}
+
+/** 射撃継続ロックの対象となる最小状態 */
+export interface ShootingLockState {
+  hasTriggered: boolean;
+  finished: boolean;
+  invalidated: boolean;
+}
+
+/** 撃ち始めてから終局（100発撃ち切り／15秒終了）まで射撃を止められない状態か */
+export function isShootingLocked(sim: ShootingLockState): boolean {
+  return sim.hasTriggered && !sim.finished && !sim.invalidated;
+}
+
+/**
+ * トリガー解放。ロック中は無効化されて戻り値 false（射撃は止まらない）。
+ * ロック中でない場合のみ停止し true を返す。
+ */
+export function releaseTrigger(
+  sim: ShootingLockState & { triggerDown: boolean; fireAccumulator: number },
+): boolean {
+  if (isShootingLocked(sim)) {
+    return false;
+  }
+  sim.triggerDown = false;
+  sim.fireAccumulator = 0;
+  return true;
+}
+
+/**
+ * 意図しない中断（Pointer Lock解除・タブ非表示・ウィンドウblur・pointercancel）で
+ * ランを無効化する。無効化後は発射せず、スコアも記録されない（リセット必須）。
+ * 撃ち始める前／終了後は対象外で false。
+ */
+export function invalidateRun(
+  sim: ShootingLockState & { triggerDown: boolean; fireAccumulator: number },
+): boolean {
+  if (!sim.hasTriggered || sim.finished || sim.invalidated) {
+    return false;
+  }
+  sim.invalidated = true;
+  sim.triggerDown = false;
+  sim.fireAccumulator = 0;
+  return true;
 }
 
 export interface UseGameLoopOptions {
@@ -173,6 +230,8 @@ function toSnapshot(sim: GameSimState): GameSnapshot {
     remainingSeconds: remainingSecondsFor(sim),
     effectiveInputMethod: sim.effectiveInputMethod,
     finished: sim.finished,
+    shootingLocked: isShootingLocked(sim),
+    invalidated: sim.invalidated,
   };
 }
 
@@ -197,6 +256,7 @@ function createInitialSim(options: UseGameLoopOptions): GameSimState {
     fireAccumulator: 0,
     overheatWarned: false,
     finished: false,
+    invalidated: false,
     lastScore: null,
     totalScore: 0,
     shots: [],
@@ -268,6 +328,18 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
     setSnapshot(toSnapshot(sim));
   }, []);
 
+  /** 意図しない中断で進行中のランを無効化する（スコア不正防止）。変化時のみ通知する */
+  const invalidateIfActive = useCallback(() => {
+    const sim = simRef.current;
+    if (!sim) {
+      return;
+    }
+    if (invalidateRun(sim)) {
+      lastPosRef.current = null;
+      setSnapshot(toSnapshot(sim));
+    }
+  }, []);
+
   const exitPointerLockIfHeld = useCallback(() => {
     try {
       const el = surfaceRef.current;
@@ -317,6 +389,9 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
       }
       if (lockActiveRef.current) {
         lockActiveRef.current = false;
+        // ロック中だったランの解除は意図しない中断として無効化する
+        // （初期リクエスト失敗時は lockActive が立たないため無効化しない）
+        invalidateIfActive();
         fallbackToFree();
       }
     };
@@ -331,11 +406,32 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
       document.removeEventListener('pointerlockchange', handleChange);
       document.removeEventListener('pointerlockerror', handleError);
     };
-  }, [fallbackToFree]);
+  }, [fallbackToFree, invalidateIfActive]);
+
+  // タブ非表示・ウィンドウblurによる中断は進行中のランを無効化する
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') {
+      return undefined;
+    }
+    const handleVisibility = (): void => {
+      if (document.hidden) {
+        invalidateIfActive();
+      }
+    };
+    const handleBlur = (): void => {
+      invalidateIfActive();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('blur', handleBlur);
+    };
+  }, [invalidateIfActive]);
 
   const finishRun = useCallback(() => {
     const sim = simRef.current;
-    if (!sim || sim.finished) {
+    if (!sim || sim.finished || sim.invalidated) {
       return;
     }
     sim.finished = true;
@@ -417,6 +513,20 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
       sim.recoilKickOffsetY + Math.abs(sample.kickY),
     );
 
+    // 的の外側は背景面への交点と法線を固定する（面上の円として透視変形表示するため）。
+    // 的の上（半径内）は従来表示を維持し、交点は付けない。
+    let surfacePoint: Vec3 | undefined;
+    let surfaceNormal: Vec3 | undefined;
+    if (record.distanceFromCenter > TUNING.target.targetRadius) {
+      const basis = getCameraBasis({ yawRad: sim.yawRad, pitchRad: sim.pitchRad });
+      const cam = createCamera3D({ yawRad: sim.yawRad, pitchRad: sim.pitchRad });
+      const hit = raycastRoom(cam.position, basis.forward);
+      if (hit) {
+        surfacePoint = hit.point;
+        surfaceNormal = hit.normal;
+      }
+    }
+
     particleSeqRef.current += 1;
     sim.impacts.push({
       id: particleSeqRef.current,
@@ -424,6 +534,9 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
       y: record.offsetY,
       isBullseye: record.isBullseye,
       bornAtSec: sim.elapsedSec,
+      ...(surfacePoint && surfaceNormal
+        ? { surfacePoint, surfaceNormal }
+        : {}),
     });
     while (sim.impacts.length > TUNING.particles.maxImpactParticles) {
       sim.impacts.shift();
@@ -576,7 +689,7 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
 
   const triggerPress = useCallback(() => {
     const sim = simRef.current;
-    if (!sim || sim.finished) {
+    if (!sim || sim.finished || sim.invalidated) {
       return;
     }
     unlockAudio();
@@ -598,9 +711,11 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
     if (!sim) {
       return;
     }
-    sim.triggerDown = false;
-    sim.fireAccumulator = 0;
-    setSnapshot(toSnapshot(sim));
+    // 撃ち始めたランは終局まで止められない（releaseTrigger がロック中は無効化する）。
+    // 途中でやめる場合は HUD のリトライ／戻る（リセット）でのみランが破棄される。
+    if (releaseTrigger(sim)) {
+      setSnapshot(toSnapshot(sim));
+    }
   }, []);
 
   const applyAimDelta = useCallback(
@@ -731,6 +846,16 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
     [triggerRelease],
   );
 
+  // システム都合のキャンセルは意図しない中断としてランを無効化する
+  // （通常の指離しは pointerup 側で処理され、こちらには来ない）
+  const onPointerCancel = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      invalidateIfActive();
+      handlePointerEnd(event);
+    },
+    [handlePointerEnd, invalidateIfActive],
+  );
+
   const onLostPointerCapture = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
       if (
@@ -752,7 +877,7 @@ export function useGameLoop(options: UseGameLoopOptions): UseGameLoopReturn {
     onPointerDown,
     onPointerMove,
     onPointerUp: handlePointerEnd,
-    onPointerCancel: handlePointerEnd,
+    onPointerCancel,
     onLostPointerCapture,
   };
 }

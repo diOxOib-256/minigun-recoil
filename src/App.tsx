@@ -37,7 +37,7 @@ import type {
   RunSummary,
 } from './types/scoreAttack.ts';
 
-export const APP_VERSION = 'v0.4.0';
+export const APP_VERSION = 'v0.4.1';
 
 type Phase = 'title' | 'playing' | 'result';
 
@@ -147,6 +147,8 @@ function GameScreen({
         remainingSeconds={snapshot.remainingSeconds}
         heatRatio={snapshot.heatRatio}
         muted={muted}
+        shootingLocked={snapshot.shootingLocked}
+        invalidated={snapshot.invalidated}
         pcCm360={pcCm360}
         touchMultiplier={touchMultiplier}
         onToggleMute={onToggleMute}

@@ -12,6 +12,10 @@ export interface HudOverlayProps {
   remainingSeconds: number;
   heatRatio: number;
   muted: boolean;
+  /** 撃ち始めて終局まで止められない状態 */
+  shootingLocked?: boolean;
+  /** 意図しない中断で無効化された状態 */
+  invalidated?: boolean;
   /** 有効な PC 感度（cm/360）。PC 入力時の表示専用 */
   pcCm360: number;
   /** スマホ倍率。タッチ入力時のみスライダー表示 */
@@ -35,6 +39,8 @@ export default function HudOverlay({
   remainingSeconds,
   heatRatio,
   muted,
+  shootingLocked = false,
+  invalidated = false,
   pcCm360,
   touchMultiplier,
   onToggleMute,
@@ -136,6 +142,15 @@ export default function HudOverlay({
             style={{ width: `${heatPercent}%` }}
           />
         </div>
+        {invalidated ? (
+          <span className="text-xs text-red-300" aria-label="中断のため無効。リセットで最初から">
+            中断のため無効
+          </span>
+        ) : shootingLocked ? (
+          <span className="text-xs text-amber-300" aria-label="撃ち切るまで止まれません。やめる場合はリセットで最初から">
+            リセットで最初から
+          </span>
+        ) : null}
         {isTouch ? (
           <label className="pointer-events-auto flex items-center gap-1 text-xs text-slate-300">
             <span aria-hidden="true">スマホ感度</span>

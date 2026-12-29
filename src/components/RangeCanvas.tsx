@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { RefObject } from 'react';
 import { TUNING } from '../config/tuning.ts';
 import {
+  circlePointsOnPlane,
   createCamera3D,
   defaultTargetGeometry,
   focalLengthPx,
@@ -45,6 +46,8 @@ interface PolyItem {
   strokeAlpha: number;
   lineWidth: number;
   layer: number;
+  /** 挿入順。同一 layer・同一深度付近での描画順をカメラ位置に依存させない固定順序 */
+  order: number;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -119,16 +122,17 @@ function drawScene(
 
   const items: PolyItem[] = [];
   const surface = (pts: readonly Vec3[], fill: Rgb, alpha = 1, layer = 0): void => {
-    items.push({ pts, fill, alpha, strokeAlpha: 0, lineWidth: 1, layer });
+    items.push({ pts, fill, alpha, strokeAlpha: 0, lineWidth: 1, layer, order: items.length });
   };
   const line = (
     pts: readonly Vec3[],
     stroke: Rgb,
     alpha = 0.6,
     lineWidth = 1.2,
-    layer = 2,
+    // 既定は面デカール層（1）。物理 fixture や的は明示 layer で上に重ねる
+    layer = 1,
   ): void => {
-    items.push({ pts, alpha: 1, stroke, strokeAlpha: alpha, lineWidth, layer });
+    items.push({ pts, alpha: 1, stroke, strokeAlpha: alpha, lineWidth, layer, order: items.length });
   };
   const quadOnWallX = (x: number, z0: number, z1: number, y0: number, y1: number): Vec3[] => [
     { x, y: y0, z: z0 },
@@ -178,8 +182,8 @@ function drawScene(
   for (let z = 1; z < backZ; z += 1) {
     line(
       [
-        { x: -halfW, y: floorY + 0.01, z },
-        { x: halfW, y: floorY + 0.01, z },
+        { x: -halfW, y: floorY + 0.03, z },
+        { x: halfW, y: floorY + 0.03, z },
       ],
       [148, 163, 184],
       0.34,
@@ -189,8 +193,8 @@ function drawScene(
   for (let x = -3; x <= 3; x += 1) {
     line(
       [
-        { x, y: floorY + 0.01, z: frontZ },
-        { x, y: floorY + 0.01, z: backZ },
+        { x, y: floorY + 0.03, z: frontZ },
+        { x, y: floorY + 0.03, z: backZ },
       ],
       [148, 163, 184],
       x === 0 ? 0.4 : 0.2,
@@ -201,29 +205,31 @@ function drawScene(
   for (const laneX of [-targetR, targetR]) {
     line(
       [
-        { x: laneX, y: floorY + 0.02, z: 0.4 },
-        { x: laneX, y: floorY + 0.02, z: targetZ },
+        { x: laneX, y: floorY + 0.05, z: 0.4 },
+        { x: laneX, y: floorY + 0.05, z: targetZ },
       ],
       [251, 191, 36],
       0.55,
       1.6,
+      2,
     );
   }
   for (let z = 1; z < targetZ; z += 1) {
     line(
       [
-        { x: -targetR, y: floorY + 0.02, z },
-        { x: targetR, y: floorY + 0.02, z },
+        { x: -targetR, y: floorY + 0.05, z },
+        { x: targetR, y: floorY + 0.05, z },
       ],
       [251, 191, 36],
       0.4,
       1.2,
+      2,
     );
   }
 
   // --- 左右壁パネル・柱 ---
   for (const side of [-1, 1] as const) {
-    const x = side * (halfW - 0.01);
+    const x = side * (halfW - 0.04);
     for (let z = 1.5; z < backZ; z += 1) {
       line(
         [
@@ -255,10 +261,10 @@ function drawScene(
     );
     for (const pillarZ of [2, 4, 6]) {
       surface(
-        quadOnWallX(side * (halfW - 0.03), pillarZ - 0.28, pillarZ + 0.28, floorY, ceilY),
+        quadOnWallX(side * (halfW - 0.08), pillarZ - 0.28, pillarZ + 0.28, floorY, ceilY),
         [64, 72, 90],
         1,
-        1,
+        2,
       );
     }
   }
@@ -267,8 +273,8 @@ function drawScene(
   for (const x of [-2, 0, 2]) {
     line(
       [
-        { x, y: floorY, z: backZ - 0.01 },
-        { x, y: ceilY, z: backZ - 0.01 },
+        { x, y: floorY, z: backZ - 0.04 },
+        { x, y: ceilY, z: backZ - 0.04 },
       ],
       [148, 163, 184],
       0.25,
@@ -278,8 +284,8 @@ function drawScene(
   for (const y of [1.7, 2.6]) {
     line(
       [
-        { x: -halfW, y, z: backZ - 0.01 },
-        { x: halfW, y, z: backZ - 0.01 },
+        { x: -halfW, y, z: backZ - 0.04 },
+        { x: halfW, y, z: backZ - 0.04 },
       ],
       [148, 163, 184],
       0.25,
@@ -291,8 +297,8 @@ function drawScene(
   for (const x of [-1.8, 1.8]) {
     line(
       [
-        { x, y: ceilY - 0.01, z: frontZ },
-        { x, y: ceilY - 0.01, z: backZ },
+        { x, y: ceilY - 0.04, z: frontZ },
+        { x, y: ceilY - 0.04, z: backZ },
       ],
       [148, 163, 184],
       0.2,
@@ -300,8 +306,8 @@ function drawScene(
     );
   }
   for (const zc of [2.7, 4.7, 6.5]) {
-    surface(quadOnCeiling(-1.15, 1.15, zc - 0.55, zc + 0.55, ceilY - 0.02), [150, 172, 198], 0.95, 3);
-    surface(quadOnCeiling(-0.9, 0.9, zc - 0.38, zc + 0.38, ceilY - 0.035), [196, 214, 230], 1, 3);
+    surface(quadOnCeiling(-1.15, 1.15, zc - 0.55, zc + 0.55, ceilY - 0.07), [150, 172, 198], 0.95, 2);
+    surface(quadOnCeiling(-0.9, 0.9, zc - 0.38, zc + 0.38, ceilY - 0.1), [196, 214, 230], 1, 2);
   }
 
   // --- 的スタンド（台座・支柱・斜材・横桟） ---
@@ -314,40 +320,40 @@ function drawScene(
     ],
     [74, 82, 98],
     1,
-    4,
+    3,
   );
   surface(
     [
-      { x: -0.5, y: 0.62, z: targetZ - 0.06 },
-      { x: 0.5, y: 0.62, z: targetZ - 0.06 },
-      { x: 0.5, y: 0.78, z: targetZ - 0.06 },
-      { x: -0.5, y: 0.78, z: targetZ - 0.06 },
+      { x: -0.5, y: 0.62, z: targetZ + 0.08 },
+      { x: 0.5, y: 0.62, z: targetZ + 0.08 },
+      { x: 0.5, y: 0.78, z: targetZ + 0.08 },
+      { x: -0.5, y: 0.78, z: targetZ + 0.08 },
     ],
     [70, 78, 94],
     1,
-    4,
+    3,
   );
   surface(
     [
-      { x: -0.11, y: floorY, z: targetZ - 0.06 },
-      { x: 0.11, y: floorY, z: targetZ - 0.06 },
-      { x: 0.11, y: 0.72, z: targetZ - 0.06 },
-      { x: -0.11, y: 0.72, z: targetZ - 0.06 },
+      { x: -0.11, y: floorY, z: targetZ + 0.08 },
+      { x: 0.11, y: floorY, z: targetZ + 0.08 },
+      { x: 0.11, y: 0.72, z: targetZ + 0.08 },
+      { x: -0.11, y: 0.72, z: targetZ + 0.08 },
     ],
     [88, 98, 116],
     1,
-    4,
+    3,
   );
   surface(
     [
-      { x: 0.11, y: floorY, z: targetZ - 0.06 },
-      { x: 0.11, y: floorY, z: targetZ + 0.14 },
-      { x: 0.11, y: 0.72, z: targetZ + 0.14 },
-      { x: 0.11, y: 0.72, z: targetZ - 0.06 },
+      { x: 0.11, y: floorY, z: targetZ + 0.08 },
+      { x: 0.11, y: floorY, z: targetZ + 0.2 },
+      { x: 0.11, y: 0.72, z: targetZ + 0.2 },
+      { x: 0.11, y: 0.72, z: targetZ + 0.08 },
     ],
     [56, 64, 80],
     1,
-    4,
+    3,
   );
   for (const side of [-1, 1] as const) {
     line(
@@ -358,7 +364,7 @@ function drawScene(
       [120, 132, 152],
       0.8,
       2,
-      4,
+      3,
     );
     line(
       [
@@ -368,53 +374,65 @@ function drawScene(
       [120, 132, 152],
       0.6,
       1.6,
-      4,
+      3,
     );
   }
 
   // --- 3D 的（同心円リング＋ブルズアイ） ---
-  surface(circlePoints(target.center, targetR), overheat ? [70, 22, 22] : [24, 33, 52], 0.97, 3);
+  // 同心要素はカメラ側（-z）へ段階的にオフセットし、同一平面での深度競合を避ける。
+  // 従来は全て同一面（中心十字は盤の裏側 +0.01）で、平均深度が浮動小数点誤差で
+  // 反転して模様が点滅していた。layer 4 内は深度（オフセット分だけ手前が後描き）
+  // と挿入順で常に固定される。
+  const discCenter: Vec3 = { ...target.center, z: targetZ };
+  const ringCenter: Vec3 = { ...target.center, z: targetZ - 0.008 };
+  const bullseyeCenter: Vec3 = { ...target.center, z: targetZ - 0.016 };
+  surface(circlePoints(discCenter, targetR), overheat ? [70, 22, 22] : [24, 33, 52], 0.97, 4);
   for (const ratio of RING_RATIOS) {
     const isOuter = ratio === 1;
     const isInner = ratio === 0.2;
     items.push({
-      pts: circlePoints(target.center, targetR * ratio),
+      pts: circlePoints(ringCenter, targetR * ratio),
       alpha: 1,
       stroke: isInner ? [251, 191, 36] : [226, 232, 240],
       strokeAlpha: isInner ? 0.9 : 0.75,
       lineWidth: isOuter ? 2.2 : 1.4,
-      layer: 3,
+      layer: 4,
+      order: items.length,
     });
   }
   surface(
-    circlePoints(target.center, targetR * TUNING.target.bullseyeRatio),
+    circlePoints(bullseyeCenter, targetR * TUNING.target.bullseyeRatio),
     [245, 158, 11],
     1,
-    3,
+    4,
   );
   const crossLen = targetR * 0.08;
   line(
     [
-      { x: target.center.x - crossLen, y: target.center.y, z: targetZ + 0.01 },
-      { x: target.center.x + crossLen, y: target.center.y, z: targetZ + 0.01 },
+      { x: target.center.x - crossLen, y: target.center.y, z: targetZ - 0.024 },
+      { x: target.center.x + crossLen, y: target.center.y, z: targetZ - 0.024 },
     ],
     [148, 163, 184],
     0.7,
     1,
-    3,
+    4,
   );
   line(
     [
-      { x: target.center.x, y: target.center.y - crossLen, z: targetZ + 0.01 },
-      { x: target.center.x, y: target.center.y + crossLen, z: targetZ + 0.01 },
+      { x: target.center.x, y: target.center.y - crossLen, z: targetZ - 0.024 },
+      { x: target.center.x, y: target.center.y + crossLen, z: targetZ - 0.024 },
     ],
     [148, 163, 184],
     0.7,
     1,
-    3,
+    4,
   );
 
-  // --- 深度順（奥→手前）にソートして描画 ---
+  // --- 描画順を固定して描画 ---
+  // 以前は平均深度のみでソートしており、同心要素（的のリング群・天井照明の入れ子）
+  // や大きな面上のデカール線では平均深度がほぼ等しく、カメラ移動で順序が反転して
+  // 点滅していた。layer（部屋面0／デカール1／fixture・レーン2／スタンド3／的4）を
+  // 第一キー、深度を第二キー、挿入順を最終キーにして順序を固定する。
   interface RenderItem {
     item: PolyItem;
     screen: { x: number; y: number }[];
@@ -438,7 +456,10 @@ function drawScene(
       renderList.push({ item, screen, depth: depthSum / screen.length });
     }
   }
-  renderList.sort((a, b) => b.depth - a.depth || a.item.layer - b.item.layer);
+  renderList.sort(
+    (a, b) =>
+      a.item.layer - b.item.layer || b.depth - a.depth || a.item.order - b.item.order,
+  );
 
   ctx.save();
   try {
@@ -468,13 +489,46 @@ function drawScene(
   ctx.save();
   try {
     for (const impact of sim.impacts) {
+      const dist = Math.hypot(impact.x, impact.y);
+      const inside = dist <= TUNING.target.targetRadius;
+      // 背景弾痕: 射撃時に固定した面上の円を投影する。面上の円をそのまま透視投影
+      // するので、遠い面では小さく、斜めの面（床・側壁）では潰れて楕円になる。
+      // 的の上の弾痕は従来の画面円のまま維持する。
+      if (!inside && impact.surfacePoint && impact.surfaceNormal) {
+        const baseR = TUNING.particles.backgroundImpactRadiusWorld;
+        const drawProjectedCircle = (radius: number): boolean => {
+          const pts = circlePointsOnPlane(impact.surfacePoint as Vec3, impact.surfaceNormal as Vec3, radius, 20);
+          ctx.beginPath();
+          for (let i = 0; i < pts.length; i += 1) {
+            const projectedPt = projectPoint(camera, pts[i], viewport);
+            if (!projectedPt) {
+              return false;
+            }
+            if (i === 0) {
+              ctx.moveTo(projectedPt.x, projectedPt.y);
+            } else {
+              ctx.lineTo(projectedPt.x, projectedPt.y);
+            }
+          }
+          ctx.closePath();
+          return true;
+        };
+        if (drawProjectedCircle(baseR * 1.8)) {
+          ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+        if (drawProjectedCircle(baseR)) {
+          ctx.fillStyle = 'rgba(100, 116, 139, 0.85)';
+          ctx.fill();
+        }
+        continue;
+      }
       const world = logicalToWorldOnTarget(impact.x, impact.y, target);
       const projected = projectPoint(camera, world, viewport);
       if (!projected) {
         continue;
       }
-      const dist = Math.hypot(impact.x, impact.y);
-      const inside = dist <= TUNING.target.targetRadius;
       const dotR = Math.max(1.8, (focal * 0.028) / projected.depth);
       ctx.beginPath();
       ctx.arc(projected.x, projected.y, dotR * 1.8, 0, Math.PI * 2);
@@ -499,7 +553,7 @@ function drawScene(
   // マズルフラッシュ（着弾点の星形）
   if (sim.muzzleFlashRatio > 0 && sim.impacts.length > 0) {
     const last = sim.impacts[sim.impacts.length - 1];
-    const world = logicalToWorldOnTarget(last.x, last.y, target);
+    const world = last.surfacePoint ?? logicalToWorldOnTarget(last.x, last.y, target);
     const projected = projectPoint(camera, world, viewport);
     if (projected) {
       const r = Math.max(6, (focal * 0.09) / projected.depth) * sim.muzzleFlashRatio;
