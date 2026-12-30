@@ -94,9 +94,8 @@ describe('Worker handler: HTML OGP rewriting', () => {
     expect(html).toContain(
       'href="https://minigun-recoil.kuma6box.com/?s=8512.340&amp;m=burst100"',
     );
-    expect(html).toContain(
-      'name="twitter:url" content="https://minigun-recoil.kuma6box.com/?s=8512.340&amp;m=burst100"',
-    );
+    // twitter:url は静的タグのまま（書き換え対象外。詳細は worker/index.ts のコメント参照）
+    expect(html).toContain('name="twitter:url" content="https://example.com/"');
     expect(html).not.toContain('https://example.com/api/ogp.png');
     expect(html).toContain('summary_large_image');
     expect(html).toContain(
