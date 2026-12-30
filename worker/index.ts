@@ -130,6 +130,7 @@ function buildRewriteSpec(share: ShareParams): RewriteSpec {
       { attr: 'property', key: 'og:image', content: imageUrl },
       { attr: 'property', key: 'og:image:alt', content: meta.title },
       { attr: 'property', key: 'og:url', content: shareUrl },
+      { attr: 'name', key: 'twitter:url', content: shareUrl },
       { attr: 'name', key: 'twitter:title', content: meta.title },
       { attr: 'name', key: 'twitter:description', content: meta.description },
       { attr: 'name', key: 'twitter:image', content: imageUrl },

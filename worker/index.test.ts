@@ -14,6 +14,7 @@ const FIXED_HTML = `<!doctype html>
 <meta property="og:url" content="https://example.com/" />
 <link rel="canonical" href="https://example.com/" />
 <meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:url" content="https://example.com/" />
 <meta name="twitter:title" content="ミニガン反動制御" />
 <meta name="twitter:description" content="固定説明" />
 <meta name="twitter:image" content="https://example.com/ogp.png" />
@@ -92,6 +93,9 @@ describe('Worker handler: HTML OGP rewriting', () => {
     );
     expect(html).toContain(
       'href="https://minigun-recoil.kuma6box.com/?s=8512.340&amp;m=burst100"',
+    );
+    expect(html).toContain(
+      'name="twitter:url" content="https://minigun-recoil.kuma6box.com/?s=8512.340&amp;m=burst100"',
     );
     expect(html).not.toContain('https://example.com/api/ogp.png');
     expect(html).toContain('summary_large_image');
