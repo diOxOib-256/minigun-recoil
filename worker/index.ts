@@ -18,6 +18,7 @@ import {
   buildOgpImageUrl,
   buildOgpMeta,
   buildShareUrl,
+  CANONICAL_ORIGIN,
   DEFAULT_OGP_IMAGE_PATH,
   OGP_CACHE_CONTROL,
   OGP_IMAGE_PATH,
@@ -110,15 +111,19 @@ async function handleOgpImage(
 
 interface RewriteSpec {
   title: string;
+  /** `<link rel="canonical">` の href（共有URL） */
+  canonical: string;
   metas: MetaTarget[];
 }
 
-function buildRewriteSpec(url: URL, share: ShareParams): RewriteSpec {
+function buildRewriteSpec(share: ShareParams): RewriteSpec {
   const meta = buildOgpMeta(share);
-  const shareUrl = buildShareUrl(url.origin, share);
-  const imageUrl = buildOgpImageUrl(url.origin, share);
+  // 正URLは常に canonical サブドメインに統一する（workers.dev 経由のアクセスでも同じ正URLになる）
+  const shareUrl = buildShareUrl(CANONICAL_ORIGIN, share);
+  const imageUrl = buildOgpImageUrl(CANONICAL_ORIGIN, share);
   return {
     title: meta.title,
+    canonical: shareUrl,
     metas: [
       { attr: 'property', key: 'og:title', content: meta.title },
       { attr: 'property', key: 'og:description', content: meta.description },
@@ -141,6 +146,14 @@ export function rewriteHtmlString(html: string, spec: RewriteSpec): string {
   let result = html.replace(
     /<title>[^<]*<\/title>/i,
     `<title>${escapeXmlAttr(spec.title)}</title>`,
+  );
+  const canonical = escapeXmlAttr(spec.canonical);
+  result = result.replace(
+    /<link[^>]*rel="canonical"[^>]*>/i,
+    (tag) =>
+      /href="[^"]*"/.test(tag)
+        ? tag.replace(/href="[^"]*"/, `href="${canonical}"`)
+        : tag.replace(/\/?>$/, ` href="${canonical}">`),
   );
   for (const meta of spec.metas) {
     const attrPattern = new RegExp(
@@ -169,8 +182,7 @@ async function handleHtmlWithShare(
     return response;
   }
 
-  const url = new URL(request.url);
-  const spec = buildRewriteSpec(url, share);
+  const spec = buildRewriteSpec(share);
 
   try {
     if (typeof HTMLRewriter !== 'undefined') {
@@ -190,6 +202,13 @@ async function handleHtmlWithShare(
           setMeta(meta.content),
         );
       }
+      rewriter = rewriter.on('link[rel="canonical"]', {
+        element(element: {
+          setAttribute: (name: string, value: string) => void;
+        }) {
+          element.setAttribute('href', spec.canonical);
+        },
+      });
       return rewriter.transform(response);
     }
   } catch {

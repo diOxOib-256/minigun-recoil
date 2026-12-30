@@ -5,9 +5,18 @@ import {
   buildShareText,
   buildShareUrl,
   buildXIntentUrl,
+  CANONICAL_ORIGIN,
+  CANONICAL_URL,
   parseShareParams,
   parseShareScore,
 } from './share.ts';
+
+describe('正URL（canonical）', () => {
+  it('kuma6box.com サブドメインを正とする', () => {
+    expect(CANONICAL_ORIGIN).toBe('https://minigun-recoil.kuma6box.com');
+    expect(CANONICAL_URL).toBe('https://minigun-recoil.kuma6box.com/');
+  });
+});
 
 describe('parseShareParams', () => {
   it('有効な共有クエリを解析する', () => {
@@ -90,26 +99,36 @@ describe('buildShareParams / URL / 文面', () => {
     expect(parseShareParams(url)).toMatchObject({ scoreText: '8512.340' });
   });
 
-  it('共有文面は短文でスコア・モード・ハッシュタグ2個を含む', () => {
+  it('共有文面はタイトル／スコアとモード／URL／ハッシュタグを空行区切りで並べる', () => {
     const share = buildShareParams({ totalScore: 8512.34, mode: 'BURST_100' })!;
-    const text = buildShareText(share);
+    const shareUrl = buildShareUrl(CANONICAL_ORIGIN, share);
+    const text = buildShareText(share, shareUrl);
     expect(text).toBe(
-      'ミニガンの反動制御、100発モードでスコア8512.340でした #ミニガン反動制御 #スコアアタック',
+      [
+        'ミニガンの反動制御',
+        '100発モードでスコア8512.340でした',
+        'https://minigun-recoil.kuma6box.com/?s=8512.340&m=burst100',
+        '#ミニガン反動制御 #スコアアタック',
+      ].join('\n\n'),
     );
+    expect(text.split('\n\n')).toHaveLength(4);
     expect(text.match(/#/g)).toHaveLength(2);
   });
 
-  it('X投稿URLは x.com/intent/post で文面と共有URLを渡す', () => {
-    const share = buildShareParams({ totalScore: 8512.34, mode: 'BURST_100' })!;
+  it('X投稿URLは x.com/intent/post で段落構成の文面（URL含む）を渡す', () => {
+    const share = buildShareParams({ totalScore: 8512.34, mode: 'TIME_15S' })!;
     const intent = new URL(
-      buildXIntentUrl(share, buildShareUrl('https://example.com', share)),
+      buildXIntentUrl(share, buildShareUrl(CANONICAL_ORIGIN, share)),
     );
     expect(intent.origin + intent.pathname).toBe('https://x.com/intent/post');
-    expect(intent.searchParams.get('url')).toBe(
-      'https://example.com/?s=8512.340&m=burst100',
+    const text = intent.searchParams.get('text') ?? '';
+    expect(text).toContain('15秒モードでスコア8512.340でした');
+    expect(text.split('\n\n')).toContain(
+      'https://minigun-recoil.kuma6box.com/?s=8512.340&m=time15s',
     );
-    expect(intent.searchParams.get('text')).toContain('8512.340');
-    expect(intent.searchParams.get('text')).toContain('100発');
+    expect(text.split('\n\n')).toContain('#ミニガン反動制御 #スコアアタック');
+    // URLは文面内の段落として渡すため、別パラメータでの二重付与はしない
+    expect(intent.searchParams.get('url')).toBeNull();
   });
 });
 

@@ -13,6 +13,9 @@ import type { GameMode } from '../types/scoreAttack.ts';
 
 export const OGP_WIDTH = 1200;
 export const OGP_HEIGHT = 630;
+/** 正のURL（canonical）: kuma6box.com のサブドメイン。OGP・SNS共有はすべてこの origin を使う */
+export const CANONICAL_ORIGIN = 'https://minigun-recoil.kuma6box.com';
+export const CANONICAL_URL = `${CANONICAL_ORIGIN}/`;
 /** 固定OGP（パラメータなし／不正時に使う既定値） */
 export const DEFAULT_OGP_TITLE = 'ミニガン反動制御';
 export const DEFAULT_OGP_DESCRIPTION =
@@ -187,19 +190,27 @@ export function buildOgpImageUrl(origin: string, share: ShareParams): string {
 
 const SHARE_HASHTAGS = ['ミニガン反動制御', 'スコアアタック'] as const;
 
-/** X投稿画面に載せる共有文面（短文＋ハッシュタグ2個）。 */
-export function buildShareText(share: ShareParams): string {
-  return `ミニガンの反動制御、${share.modeLabel}モードでスコア${share.scoreText}でした ${SHARE_HASHTAGS.map((tag) => `#${tag}`).join(' ')}`;
+/**
+ * X投稿画面に載せる共有文面。
+ * タイトル／スコアとモード／URL／ハッシュタグを空行区切りの段落に分け、
+ * 改行を入れて読みやすくする（URLは文面内の段落として含める）。
+ */
+export function buildShareText(share: ShareParams, shareUrl: string): string {
+  return [
+    'ミニガンの反動制御',
+    `${share.modeLabel}モードでスコア${share.scoreText}でした`,
+    shareUrl,
+    SHARE_HASHTAGS.map((tag) => `#${tag}`).join(' '),
+  ].join('\n\n');
 }
 
 /**
  * Xの投稿画面URLを構築する（押すだけでは投稿しない）。
- * `https://x.com/intent/post` へ文面と共有URLだけを渡す。
+ * `https://x.com/intent/post` へ文面（共有URL入りの段落構成）だけを渡す。
  */
 export function buildXIntentUrl(share: ShareParams, shareUrl: string): string {
   const params = new URLSearchParams({
-    text: buildShareText(share),
-    url: shareUrl,
+    text: buildShareText(share, shareUrl),
   });
   return `https://x.com/intent/post?${params.toString()}`;
 }

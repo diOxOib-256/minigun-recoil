@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent } from 'react';
 import HudOverlay from './components/HudOverlay.tsx';
 import RangeBackground from './components/RangeBackground.tsx';
@@ -44,7 +44,7 @@ import type {
   RunSummary,
 } from './types/scoreAttack.ts';
 
-export const APP_VERSION = 'v0.7.1';
+export const APP_VERSION = 'v0.8.0';
 
 type Phase = 'title' | 'playing' | 'result';
 
@@ -284,6 +284,31 @@ export default function App({ weaponRenderer }: AppProps) {
   const [runId, setRunId] = useState(0);
   const [summary, setSummary] = useState<RunSummary | null>(null);
   const [isNewBest, setIsNewBest] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
+  const settingsCloseRef = useRef<HTMLButtonElement>(null);
+
+  const closeSettings = useCallback(() => {
+    setIsSettingsOpen(false);
+    settingsButtonRef.current?.focus();
+  }, []);
+
+  // 設定パネル表示中は閉じるボタンへフォーカスを移し、Escapeで閉じる
+  useEffect(() => {
+    if (!isSettingsOpen) {
+      return;
+    }
+    settingsCloseRef.current?.focus();
+    const handleKeyDown = (event: globalThis.KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        closeSettings();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [closeSettings, isSettingsOpen]);
 
   // 設定変更のたびに localStorage へ保存する（次回起動時に復元）
   useEffect(() => {
@@ -498,7 +523,66 @@ export default function App({ weaponRenderer }: AppProps) {
           ))}
         </div>
 
-        <section aria-label="設定" className="flex w-full flex-col gap-2">
+        <button
+          type="button"
+          ref={settingsButtonRef}
+          className="metal-btn w-full rounded-md px-4 py-2 text-sm text-slate-100"
+          aria-haspopup="dialog"
+          aria-expanded={isSettingsOpen}
+          aria-controls="settings-dialog"
+          onClick={() => {
+            setIsSettingsOpen(true);
+          }}
+        >
+          設定
+        </button>
+        </div>
+
+        <div className="metal-panel relative flex flex-col items-center px-5 py-2">
+          <span className="text-xs tracking-widest text-slate-400">BEST</span>
+          <p
+            className="font-mono text-3xl font-bold tabular-nums text-slate-50 sm:text-4xl"
+            aria-label={`ベストスコア ${formatScore(bestScore)}`}
+          >
+            {formatScore(bestScore)}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          className="metal-btn metal-btn--primary min-w-44 rounded-lg px-10 py-3.5 text-lg font-bold"
+          onClick={handleStart}
+        >
+          スタート
+        </button>
+      {isSettingsOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={closeSettings}
+        >
+          <section
+            id="settings-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label="設定"
+            className="metal-panel flex max-h-[calc(100dvh-2rem)] w-full max-w-sm flex-col gap-3 overflow-y-auto px-4 py-4"
+            onClick={(event) => {
+              event.stopPropagation();
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-bold">設定</h2>
+              <button
+                type="button"
+                ref={settingsCloseRef}
+                className="metal-btn rounded-md px-3 py-1 text-sm text-slate-100"
+                aria-label="設定を閉じる"
+                onClick={closeSettings}
+              >
+                閉じる
+              </button>
+            </div>
+        <section aria-label="設定項目" className="flex w-full flex-col gap-2">
           {isTouch ? (
             <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
               <span>スマホ感度</span>
@@ -683,25 +767,9 @@ export default function App({ weaponRenderer }: AppProps) {
             <span className="tabular-nums">{settings.verticalFovDeg}°</span>
           </label>
         </section>
+          </section>
         </div>
-
-        <div className="metal-panel relative flex flex-col items-center px-5 py-2">
-          <span className="text-xs tracking-widest text-slate-400">BEST</span>
-          <p
-            className="font-mono text-3xl font-bold tabular-nums text-slate-50 sm:text-4xl"
-            aria-label={`ベストスコア ${formatScore(bestScore)}`}
-          >
-            {formatScore(bestScore)}
-          </p>
-        </div>
-
-        <button
-          type="button"
-          className="metal-btn metal-btn--primary min-w-44 rounded-lg px-10 py-3.5 text-lg font-bold"
-          onClick={handleStart}
-        >
-          スタート
-        </button>
+      ) : null}
       </div>
     </main>
   );

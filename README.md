@@ -1,4 +1,4 @@
-# ミニガン反動制御 (`v0.7.1`)
+# ミニガン反動制御 (`v0.8.0`)
 
 精密スコアアタックゲーム。ミニガンの反動（上方向リフト＋左右スウェイ＋ヒート増幅）を
 ドラッグ／マウス移動で打ち消しながら、的中央を狙い続けて累計スコアを競います。
@@ -6,7 +6,8 @@
 - モード: `100発`（BURST_100）/ `15秒`（TIME_15S）
 - 入力方式: `マウスロック` / `マウスフリー` / `タッチ`
 - スコアは小数第3位まで。ベストスコアはモード×入力方式別に localStorage へ保存されます。
-- 本番URL: https://minigun-recoil.kumaroku.workers.dev/
+- 本番URL（正）: https://minigun-recoil.kuma6box.com/
+  - `wrangler.jsonc` の `routes`（`custom_domain: true`）で Cloudflare に割り当てます。`workers_dev: true` のため `*.workers.dev` 側も残りますが、OGP・canonical・SNS共有URLの正はサブドメイン側に統一しています。
 
 ## 開発
 
@@ -65,9 +66,17 @@ npx vite preview --port 4173
 - スマホ（タッチドラッグ）感度は PC 設定とは完全に分離した倍率スライダー
   （`0.3〜2.5`、既定 `1.0`）で管理します。タイトル / HUD ともに入力方式に応じて
   PC 設定かスマホ倍率かを表示し、混同しないようにしています。
+- 感度・FOV・音量はタイトル画面に直置きせず、「設定」ボタンから開くモーダル
+  （`role="dialog"`、Escape／閉じるボタン／背景クリックで閉じる）にまとめています。
 - 設定は `src/lib/sensitivityStore.ts` が localStorage
   （キー `minigun-recoil:sensitivity-settings`）へ保存し、次回起動時に復元します
   （破損 JSON 時は既定値へフォールバック）。
+
+## v0.8.0 の主な変更
+
+- 正URL（canonical）を `https://minigun-recoil.kuma6box.com/` に変更。`index.html` の canonical / OGP / Twitter メタ、`worker/index.ts` の動的OGP書き換え（`og:url` / `og:image` / canonical）、X共有URLはすべてこのサブドメインに統一し、`wrangler.jsonc` に `custom_domain` ルートと `workers_dev: true` を設定しました（workers.dev 側も残ります）。
+- X投稿文面を空行区切りの段落構成（タイトル／スコアとモード／URL／ハッシュタグ）に変更しました。自動投稿はせず、従来どおり intent URL を開くだけです。
+- 感度・FOV・音量をタイトル画面から「設定」ボタン（モーダル）へ移動しました。タイトルはタイトル・モード/入力方式・スタート・設定ボタンのシンプルな構成です（保存・復元は従来どおり localStorage）。
 
 ## v0.7.1 の主な変更
 

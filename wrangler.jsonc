@@ -3,6 +3,10 @@
   "name": "minigun-recoil",
   "main": "worker/index.ts",
   "compatibility_date": "2026-04-01",
+  "workers_dev": true,
+  "routes": [
+    { "pattern": "minigun-recoil.kuma6box.com", "custom_domain": true }
+  ],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

@@ -12,6 +12,7 @@ const FIXED_HTML = `<!doctype html>
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
 <meta property="og:url" content="https://example.com/" />
+<link rel="canonical" href="https://example.com/" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="ミニガン反動制御" />
 <meta name="twitter:description" content="固定説明" />
@@ -82,12 +83,17 @@ describe('Worker handler: HTML OGP rewriting', () => {
       'content="ミニガン反動制御 100発モード スコア8512.340"',
     );
     expect(html).toContain('100発モードでスコア8512.340でした');
+    // 動的OGPのURLはアクセス元 origin ではなく正サブドメインに統一される
     expect(html).toContain(
-      'content="https://example.com/api/ogp.png?s=8512.340&amp;m=burst100"',
+      'content="https://minigun-recoil.kuma6box.com/api/ogp.png?s=8512.340&amp;m=burst100"',
     );
     expect(html).toContain(
-      'content="https://example.com/?s=8512.340&amp;m=burst100"',
+      'content="https://minigun-recoil.kuma6box.com/?s=8512.340&amp;m=burst100"',
     );
+    expect(html).toContain(
+      'href="https://minigun-recoil.kuma6box.com/?s=8512.340&amp;m=burst100"',
+    );
+    expect(html).not.toContain('https://example.com/api/ogp.png');
     expect(html).toContain('summary_large_image');
     expect(html).toContain(
       '<title>ミニガン反動制御 100発モード スコア8512.340</title>',
@@ -140,12 +146,18 @@ describe('Worker handler: OGP image endpoint', () => {
 
 describe('rewriteHtmlString', () => {
   it('meta content を差し替え、対象が無ければ content を追加する', () => {
-    const html = '<title>x</title><meta property="og:title">';
+    const html =
+      '<title>x</title><meta property="og:title"><link rel="canonical" href="https://old.example/">';
     const out = rewriteHtmlString(html, {
       title: 'T & <Score>',
+      canonical: 'https://minigun-recoil.kuma6box.com/?s=1.000&m=burst100',
       metas: [{ attr: 'property', key: 'og:title', content: 'A "quoted"' }],
     });
     expect(out).toContain('<title>T &amp; &lt;Score&gt;</title>');
     expect(out).toContain('content="A &quot;quoted&quot;"');
+    expect(out).toContain(
+      'href="https://minigun-recoil.kuma6box.com/?s=1.000&amp;m=burst100"',
+    );
+    expect(out).not.toContain('old.example');
   });
 });

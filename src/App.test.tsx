@@ -16,20 +16,24 @@ import {
   SENSITIVITY_STORAGE_KEY,
 } from './lib/sensitivityStore.ts';
 
-describe('App (v0.7.1)', () => {
+function openSettings(): void {
+  fireEvent.click(screen.getByRole('button', { name: '設定' }));
+}
+
+describe('App (v0.8.0)', () => {
   beforeEach(() => {
     clearHighScores();
     clearSensitivitySettings();
     clearAudioSettings();
   });
 
-  it('APP_VERSION は v0.7.1', () => {
-    expect(APP_VERSION).toBe('v0.7.1');
+  it('APP_VERSION は v0.8.0', () => {
+    expect(APP_VERSION).toBe('v0.8.0');
   });
 
   it('タイトル背景は実際の訓練場Canvasを使い金属パネルに収める', () => {
     const { container } = render(<App />);
-    expect(screen.getByText('v0.7.1')).toBeInTheDocument();
+    expect(screen.getByText('v0.8.0')).toBeInTheDocument();
     // 背景プレビュー用の射撃場Canvasが1つある（HUD・レティクルは出ない）
     expect(container.querySelectorAll('canvas[aria-label="射撃場"]')).toHaveLength(1);
     expect(screen.queryByLabelText('ゲーム画面')).not.toBeInTheDocument();
@@ -39,7 +43,7 @@ describe('App (v0.7.1)', () => {
   it('タイトルとバージョン、モード/入力方式選択肢を表示する', () => {
     render(<App />);
     expect(screen.getByText('ミニガン反動制御')).toBeInTheDocument();
-    expect(screen.getByText('v0.7.1')).toBeInTheDocument();
+    expect(screen.getByText('v0.8.0')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '100発' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '15秒' })).toBeInTheDocument();
     expect(
@@ -52,6 +56,14 @@ describe('App (v0.7.1)', () => {
     expect(
       screen.getByRole('button', { name: 'スタート' }),
     ).toBeInTheDocument();
+    // 感度・FOV・音量はタイトルに並べず「設定」ボタンのパネルにまとめる
+    expect(screen.getByRole('button', { name: '設定' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('DPI')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('cm/360')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('垂直FOV')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('音量')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('スマホ感度')).not.toBeInTheDocument();
+    openSettings();
     // PC 入力時は cm/360 直接入力＋DPI＋垂直FOVを表示する
     expect(screen.getByLabelText('DPI')).toBeInTheDocument();
     expect(screen.getByLabelText('cm/360')).toBeInTheDocument();
@@ -61,6 +73,7 @@ describe('App (v0.7.1)', () => {
 
   it('ゲーム換算へ切り替えるとゲーム選択と換算 cm/360 を表示する', () => {
     render(<App />);
+    openSettings();
     fireEvent.click(screen.getByRole('button', { name: 'ゲーム換算' }));
     expect(screen.getByLabelText('ゲーム')).toBeInTheDocument();
     expect(screen.getByLabelText('ゲーム感度')).toBeInTheDocument();
@@ -79,6 +92,9 @@ describe('App (v0.7.1)', () => {
   it('タッチ入力時はスマホ感度のみ表示し PC 設定と混ぜない', () => {
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'タッチ' }));
+    // タッチ設定もタイトル直置きせず設定パネル内でのみ表示する
+    expect(screen.queryByLabelText('スマホ感度')).not.toBeInTheDocument();
+    openSettings();
     expect(screen.getByLabelText('スマホ感度')).toBeInTheDocument();
     expect(screen.getByLabelText('垂直FOV')).toBeInTheDocument();
     expect(screen.queryByLabelText('DPI')).not.toBeInTheDocument();
@@ -92,6 +108,7 @@ describe('App (v0.7.1)', () => {
 
   it('感度・FOV変更が localStorage へ保存される', () => {
     render(<App />);
+    openSettings();
     fireEvent.change(screen.getByLabelText('DPI'), { target: { value: '1600' } });
     fireEvent.change(screen.getByLabelText('cm/360'), { target: { value: '45' } });
     fireEvent.change(screen.getByLabelText('垂直FOV'), { target: { value: '80' } });
@@ -107,6 +124,7 @@ describe('App (v0.7.1)', () => {
 
   it('DPI 手入力では空文字・入力途中を許容し、範囲内で即時反映、blurでクランプ確定する', () => {
     render(<App />);
+    openSettings();
     const dpiInput = screen.getByLabelText('DPI') as HTMLInputElement;
     expect(dpiInput.value).toBe('800');
 
@@ -133,6 +151,7 @@ describe('App (v0.7.1)', () => {
 
   it('cm/360 手入力では入力途中を許容し、Enter でクランプ確定する', () => {
     render(<App />);
+    openSettings();
     const cm360Input = screen.getByLabelText('cm/360') as HTMLInputElement;
 
     // 25 の途中にある 2 はクランプされず、保存値も既定のまま
@@ -153,6 +172,7 @@ describe('App (v0.7.1)', () => {
 
   it('ゲーム感度手入力では空文字を許容し、blurで元の値へ戻す', () => {
     render(<App />);
+    openSettings();
     fireEvent.click(screen.getByRole('button', { name: 'ゲーム換算' }));
     const sensInput = screen.getByLabelText('ゲーム感度') as HTMLInputElement;
     expect(sensInput.value).toBe('0.35');
@@ -172,6 +192,69 @@ describe('App (v0.7.1)', () => {
     fireEvent.blur(sensInput);
     expect(sensInput.value).toBe('0.25');
     expect(loadSensitivitySettings().gameSensitivities.VALORANT).toBe(0.25);
+  });
+
+  it('設定パネルは「設定」ボタンから開き、aria-expanded と dialog 役割を持つ', () => {
+    render(<App />);
+    const settingsButton = screen.getByRole('button', { name: '設定' });
+    expect(settingsButton).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(settingsButton).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('dialog', { name: '設定' })).not.toBeInTheDocument();
+
+    fireEvent.click(settingsButton);
+    expect(settingsButton).toHaveAttribute('aria-expanded', 'true');
+    const dialog = screen.getByRole('dialog', { name: '設定' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(screen.getByLabelText('音量')).toBeInTheDocument();
+    // 開いた直後は閉じるボタンへフォーカスが移る
+    expect(screen.getByRole('button', { name: '設定を閉じる' })).toHaveFocus();
+  });
+
+  it('設定パネルは閉じるボタン・Escape・背景クリックで閉じ、設定ボタンへフォーカスが戻る', () => {
+    render(<App />);
+    const settingsButton = screen.getByRole('button', { name: '設定' });
+
+    openSettings();
+    fireEvent.click(screen.getByRole('button', { name: '設定を閉じる' }));
+    expect(screen.queryByRole('dialog', { name: '設定' })).not.toBeInTheDocument();
+    expect(settingsButton).toHaveAttribute('aria-expanded', 'false');
+    expect(settingsButton).toHaveFocus();
+    expect(screen.queryByLabelText('DPI')).not.toBeInTheDocument();
+
+    openSettings();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: '設定' })).not.toBeInTheDocument();
+    expect(settingsButton).toHaveFocus();
+
+    openSettings();
+    const dialog = screen.getByRole('dialog', { name: '設定' });
+    // パネル内クリックでは閉じず、背景（オーバーレイ）クリックで閉じる
+    fireEvent.click(dialog);
+    expect(screen.getByRole('dialog', { name: '設定' })).toBeInTheDocument();
+    fireEvent.click(dialog.parentElement as HTMLElement);
+    expect(screen.queryByRole('dialog', { name: '設定' })).not.toBeInTheDocument();
+  });
+
+  it('設定パネルを閉じても保存済み設定は復元され、閉じている間も localStorage が壊れない', () => {
+    localStorage.setItem(
+      SENSITIVITY_STORAGE_KEY,
+      JSON.stringify({
+        pcMode: 'CM360',
+        dpi: 1200,
+        cm360: 25,
+        gameId: 'VALORANT',
+        gameSensitivities: { VALORANT: 0.35 },
+        touchMultiplier: 1,
+        verticalFovDeg: 75,
+      }),
+    );
+    render(<App />);
+    openSettings();
+    expect((screen.getByLabelText('DPI') as HTMLInputElement).value).toBe('1200');
+    fireEvent.click(screen.getByRole('button', { name: '設定を閉じる' }));
+    openSettings();
+    expect((screen.getByLabelText('DPI') as HTMLInputElement).value).toBe('1200');
+    expect(loadSensitivitySettings().dpi).toBe(1200);
   });
 
   it('モードと入力方式の選択状態が切り替わる', () => {
@@ -241,8 +324,9 @@ describe('App (v0.7.1)', () => {
     ).toBeInTheDocument();
   });
 
-  it('音量・ミュートはタイトル画面にあり localStorage へ保存・復元される', () => {
+  it('音量・ミュートは設定パネルにあり localStorage へ保存・復元される', () => {
     render(<App />);
+    openSettings();
     const volume = screen.getByLabelText('音量') as HTMLInputElement;
     expect(volume.value).toBe('0.35');
     fireEvent.change(volume, { target: { value: '0.8' } });
@@ -261,6 +345,7 @@ describe('App (v0.7.1)', () => {
       JSON.stringify({ volume: 0.65, muted: true }),
     );
     render(<App />);
+    openSettings();
     expect((screen.getByLabelText('音量') as HTMLInputElement).value).toBe(
       '0.65',
     );

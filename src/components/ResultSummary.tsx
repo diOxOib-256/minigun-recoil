@@ -5,6 +5,7 @@ import {
   buildShareParams,
   buildShareUrl,
   buildXIntentUrl,
+  CANONICAL_ORIGIN,
 } from '../lib/share.ts';
 import type { RunSummary } from '../types/scoreAttack.ts';
 
@@ -52,7 +53,7 @@ export default function ResultSummary({
     shareParams !== null
       ? buildXIntentUrl(
           shareParams,
-          buildShareUrl(window.location.origin, shareParams),
+          buildShareUrl(CANONICAL_ORIGIN, shareParams),
         )
       : null;
 
