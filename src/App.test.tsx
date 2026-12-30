@@ -20,32 +20,62 @@ function openSettings(): void {
   fireEvent.click(screen.getByRole('button', { name: '設定' }));
 }
 
-describe('App (v0.8.0)', () => {
+/** 入力方式は設定ダイアログ内でのみ切り替える（開いて選んで閉じる） */
+function selectInputMethod(name: string): void {
+  openSettings();
+  fireEvent.click(screen.getByRole('button', { name }));
+  fireEvent.click(screen.getByRole('button', { name: '設定を閉じる' }));
+}
+
+describe('App (v0.8.1)', () => {
   beforeEach(() => {
     clearHighScores();
     clearSensitivitySettings();
     clearAudioSettings();
   });
 
-  it('APP_VERSION は v0.8.0', () => {
-    expect(APP_VERSION).toBe('v0.8.0');
+  it('APP_VERSION は v0.8.1', () => {
+    expect(APP_VERSION).toBe('v0.8.1');
   });
 
   it('タイトル背景は実際の訓練場Canvasを使い金属パネルに収める', () => {
     const { container } = render(<App />);
-    expect(screen.getByText('v0.8.0')).toBeInTheDocument();
+    expect(screen.getByText('v0.8.1')).toBeInTheDocument();
     // 背景プレビュー用の射撃場Canvasが1つある（HUD・レティクルは出ない）
     expect(container.querySelectorAll('canvas[aria-label="射撃場"]')).toHaveLength(1);
     expect(screen.queryByLabelText('ゲーム画面')).not.toBeInTheDocument();
     expect(container.querySelector('.metal-panel')).not.toBeNull();
   });
 
-  it('タイトルとバージョン、モード/入力方式選択肢を表示する', () => {
+  it('タイトルはタイトル・モード選択・スタート・設定ボタンだけの構成で入力方式ボタンは置かない', () => {
     render(<App />);
     expect(screen.getByText('ミニガン反動制御')).toBeInTheDocument();
-    expect(screen.getByText('v0.8.0')).toBeInTheDocument();
+    expect(screen.getByText('v0.8.1')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '100発' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '15秒' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'スタート' }),
+    ).toBeInTheDocument();
+    // 感度・FOV・音量・入力方式はタイトルに並べず「設定」ボタンのパネルにまとめる
+    expect(screen.getByRole('button', { name: '設定' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'マウスロック' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'マウスフリー' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'タッチ' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('入力方式')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('DPI')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('cm/360')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('垂直FOV')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('音量')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('スマホ感度')).not.toBeInTheDocument();
+    openSettings();
+    // 設定ダイアログ内に入力方式選択があり、切替もそこから行う
+    expect(screen.getByLabelText('入力方式')).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: 'マウスロック' }),
     ).toBeInTheDocument();
@@ -53,17 +83,6 @@ describe('App (v0.8.0)', () => {
       screen.getByRole('button', { name: 'マウスフリー' }),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'タッチ' })).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'スタート' }),
-    ).toBeInTheDocument();
-    // 感度・FOV・音量はタイトルに並べず「設定」ボタンのパネルにまとめる
-    expect(screen.getByRole('button', { name: '設定' })).toBeInTheDocument();
-    expect(screen.queryByLabelText('DPI')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('cm/360')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('垂直FOV')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('音量')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('スマホ感度')).not.toBeInTheDocument();
-    openSettings();
     // PC 入力時は cm/360 直接入力＋DPI＋垂直FOVを表示する
     expect(screen.getByLabelText('DPI')).toBeInTheDocument();
     expect(screen.getByLabelText('cm/360')).toBeInTheDocument();
@@ -91,10 +110,12 @@ describe('App (v0.8.0)', () => {
 
   it('タッチ入力時はスマホ感度のみ表示し PC 設定と混ぜない', () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'タッチ' }));
-    // タッチ設定もタイトル直置きせず設定パネル内でのみ表示する
-    expect(screen.queryByLabelText('スマホ感度')).not.toBeInTheDocument();
+    // 入力方式もタイトル直置きせず設定パネル内でのみ切り替える
+    expect(
+      screen.queryByRole('button', { name: 'タッチ' }),
+    ).not.toBeInTheDocument();
     openSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'タッチ' }));
     expect(screen.getByLabelText('スマホ感度')).toBeInTheDocument();
     expect(screen.getByLabelText('垂直FOV')).toBeInTheDocument();
     expect(screen.queryByLabelText('DPI')).not.toBeInTheDocument();
@@ -104,6 +125,14 @@ describe('App (v0.8.0)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'マウスロック' }));
     expect(screen.getByLabelText('cm/360')).toBeInTheDocument();
     expect(screen.queryByLabelText('スマホ感度')).not.toBeInTheDocument();
+
+    // マウスフリーでも PC 設定が表示され、タッチに戻すと感度項目が連動して切り替わる
+    fireEvent.click(screen.getByRole('button', { name: 'マウスフリー' }));
+    expect(screen.getByLabelText('cm/360')).toBeInTheDocument();
+    expect(screen.queryByLabelText('スマホ感度')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'タッチ' }));
+    expect(screen.getByLabelText('スマホ感度')).toBeInTheDocument();
+    expect(screen.queryByLabelText('cm/360')).not.toBeInTheDocument();
   });
 
   it('感度・FOV変更が localStorage へ保存される', () => {
@@ -257,10 +286,9 @@ describe('App (v0.8.0)', () => {
     expect(loadSensitivitySettings().dpi).toBe(1200);
   });
 
-  it('モードと入力方式の選択状態が切り替わる', () => {
+  it('モードと入力方式の選択状態が切り替わる（入力方式は設定ダイアログ内）', () => {
     render(<App />);
     const timeButton = screen.getByRole('button', { name: '15秒' });
-    const touchButton = screen.getByRole('button', { name: 'タッチ' });
 
     expect(timeButton).toHaveAttribute('aria-pressed', 'false');
     expect(timeButton).not.toHaveClass('metal-btn--selected');
@@ -272,20 +300,91 @@ describe('App (v0.8.0)', () => {
       'metal-btn--primary',
     );
 
+    openSettings();
+    const touchButton = screen.getByRole('button', { name: 'タッチ' });
+    expect(touchButton).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(touchButton);
     expect(touchButton).toHaveAttribute('aria-pressed', 'true');
+    expect(touchButton).toHaveClass('metal-btn--selected');
+  });
+
+  it('初期入力方式はタッチ端末ではタッチ、それ以外ではマウスロックに自動判定される', () => {
+    const originalMatchMedia = window.matchMedia;
+    const installMatchMedia = (coarse: boolean): void => {
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        writable: true,
+        value: vi.fn((query: string) => ({
+          matches: query === '(pointer: coarse)' ? coarse : !coarse,
+          media: query,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(() => false),
+        })),
+      });
+    };
+    const restoreMatchMedia = (): void => {
+      if (originalMatchMedia === undefined) {
+        delete (window as { matchMedia?: typeof window.matchMedia }).matchMedia;
+      } else {
+        Object.defineProperty(window, 'matchMedia', {
+          configurable: true,
+          writable: true,
+          value: originalMatchMedia,
+        });
+      }
+    };
+
+    try {
+      // タッチ端末（pointer: coarse）では初期値がタッチになる
+      installMatchMedia(true);
+      const touchRender = render(<App />);
+      openSettings();
+      expect(screen.getByRole('button', { name: 'タッチ' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      expect(
+        screen.getByRole('button', { name: 'マウスロック' }),
+      ).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByLabelText('スマホ感度')).toBeInTheDocument();
+      touchRender.unmount();
+
+      // それ以外（pointer: fine）では初期値がマウスロックになる
+      installMatchMedia(false);
+      render(<App />);
+      openSettings();
+      expect(
+        screen.getByRole('button', { name: 'マウスロック' }),
+      ).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByLabelText('cm/360')).toBeInTheDocument();
+    } finally {
+      restoreMatchMedia();
+    }
   });
 
   it('選択中モード×入力方式のベストスコアを小数第3位で表示する', () => {
     localStorage.setItem(
       HIGH_SCORE_STORAGE_KEY,
-      JSON.stringify({ 'BURST_100:MOUSE_LOCK': 1234.567 }),
+      JSON.stringify({
+        'BURST_100:MOUSE_LOCK': 1234.567,
+        'BURST_100:TOUCH_DRAG': 555.001,
+        'TIME_15S:MOUSE_LOCK': 9876.543,
+      }),
     );
     render(<App />);
     expect(screen.getByText(/1234\.567/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '15秒' }));
-    expect(screen.getByLabelText('ベストスコア 0.000')).toBeInTheDocument();
+    expect(screen.getByLabelText('ベストスコア 9876.543')).toBeInTheDocument();
+
+    // 入力方式別ベストも設定ダイアログ内での切替に連動する（保存区分は維持）
+    fireEvent.click(screen.getByRole('button', { name: '100発' }));
+    selectInputMethod('タッチ');
+    expect(screen.getByLabelText('ベストスコア 555.001')).toBeInTheDocument();
   });
 
   it('スタートでプレイ画面（HUD・Canvas）を表示する', () => {
@@ -303,14 +402,14 @@ describe('App (v0.8.0)', () => {
   it('15秒モードでは残時間が 15.00s 表示になる', () => {
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: '15秒' }));
-    fireEvent.click(screen.getByRole('button', { name: 'マウスフリー' }));
+    selectInputMethod('マウスフリー');
     fireEvent.click(screen.getByRole('button', { name: 'スタート' }));
     expect(screen.getByText('15.00s')).toBeInTheDocument();
   });
 
   it('タッチで開始すると HUD にスマホ感度、PCでは cm/360 表示になる', () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'タッチ' }));
+    selectInputMethod('タッチ');
     fireEvent.click(screen.getByRole('button', { name: 'スタート' }));
     expect(screen.getByLabelText('スマホ感度')).toBeInTheDocument();
   });
@@ -360,7 +459,7 @@ describe('App (v0.8.0)', () => {
 
   it('プレイ中HUDに音設定はなく、未発射案内と発射後のEsc案内が出る', () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'マウスフリー' }));
+    selectInputMethod('マウスフリー');
     fireEvent.click(screen.getByRole('button', { name: 'スタート' }));
 
     expect(screen.queryByRole('button', { name: 'ミュート' })).not.toBeInTheDocument();
@@ -374,7 +473,7 @@ describe('App (v0.8.0)', () => {
 
   it('プレイ中にEscを押すと確認なしで最初からやり直し、スコアは保存されない', () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'マウスフリー' }));
+    selectInputMethod('マウスフリー');
     fireEvent.click(screen.getByRole('button', { name: 'スタート' }));
     fireEvent.pointerDown(screen.getByLabelText('ゲーム画面'));
     expect(screen.getByText('Escでリトライ')).toBeInTheDocument();
@@ -470,7 +569,7 @@ describe('App (v0.8.0)', () => {
 
   it('タッチ開始時はタッチで発射開始の案内が出る', () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'タッチ' }));
+    selectInputMethod('タッチ');
     fireEvent.click(screen.getByRole('button', { name: 'スタート' }));
     expect(screen.getByText('タッチで発射開始')).toBeInTheDocument();
   });

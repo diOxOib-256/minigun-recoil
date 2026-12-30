@@ -44,7 +44,7 @@ import type {
   RunSummary,
 } from './types/scoreAttack.ts';
 
-export const APP_VERSION = 'v0.8.0';
+export const APP_VERSION = 'v0.8.1';
 
 type Phase = 'title' | 'playing' | 'result';
 
@@ -499,30 +499,6 @@ export default function App({ weaponRenderer }: AppProps) {
           ))}
         </div>
 
-        <div
-          className="metal-inset flex w-full flex-wrap justify-center gap-2 px-2 py-2"
-          role="group"
-          aria-label="入力方式"
-        >
-          {INPUT_OPTIONS.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              aria-pressed={inputMethod === option.value}
-              onClick={() => {
-                setInputMethod(option.value);
-              }}
-              className={`rounded-md px-4 py-2 text-sm ${
-                inputMethod === option.value
-                  ? 'metal-btn metal-btn--selected font-bold'
-                  : 'metal-btn text-slate-100'
-              }`}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-
         <button
           type="button"
           ref={settingsButtonRef}
@@ -583,6 +559,30 @@ export default function App({ weaponRenderer }: AppProps) {
               </button>
             </div>
         <section aria-label="設定項目" className="flex w-full flex-col gap-2">
+          <div
+            className="metal-inset flex w-full flex-wrap justify-center gap-2 px-2 py-2"
+            role="group"
+            aria-label="入力方式"
+          >
+            {INPUT_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={inputMethod === option.value}
+                onClick={() => {
+                  setInputMethod(option.value);
+                }}
+                className={`rounded-md px-4 py-2 text-sm ${
+                  inputMethod === option.value
+                    ? 'metal-btn metal-btn--selected font-bold'
+                    : 'metal-btn text-slate-100'
+                }`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+
           {isTouch ? (
             <label className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
               <span>スマホ感度</span>

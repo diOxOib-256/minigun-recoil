@@ -7,9 +7,11 @@ import {
   buildXIntentUrl,
   CANONICAL_ORIGIN,
   CANONICAL_URL,
+  getShareScoreBand,
   parseShareParams,
   parseShareScore,
 } from './share.ts';
+import type { ShareParams } from './share.ts';
 
 describe('正URL（canonical）', () => {
   it('kuma6box.com サブドメインを正とする', () => {
@@ -99,20 +101,20 @@ describe('buildShareParams / URL / 文面', () => {
     expect(parseShareParams(url)).toMatchObject({ scoreText: '8512.340' });
   });
 
-  it('共有文面はタイトル／スコアとモード／URL／ハッシュタグを空行区切りで並べる', () => {
+  it('共有文面はスコア帯の見出し／モードとスコア／URL／ハッシュタグを空行区切りで並べる', () => {
     const share = buildShareParams({ totalScore: 8512.34, mode: 'BURST_100' })!;
     const shareUrl = buildShareUrl(CANONICAL_ORIGIN, share);
     const text = buildShareText(share, shareUrl);
     expect(text).toBe(
       [
-        'ミニガンの反動制御',
-        '100発モードでスコア8512.340でした',
+        '暴れるミニガンを力でねじ伏せた！！このスコア、超えられるもんなら超えてみろ！！',
+        '【100発モード】スコア 8512.340',
         'https://minigun-recoil.kuma6box.com/?s=8512.340&m=burst100',
-        '#ミニガン反動制御 #スコアアタック',
+        '#ミニガン反動制御 #スコアアタック #ブラウザゲーム',
       ].join('\n\n'),
     );
     expect(text.split('\n\n')).toHaveLength(4);
-    expect(text.match(/#/g)).toHaveLength(2);
+    expect(text.match(/#/g)).toHaveLength(3);
   });
 
   it('X投稿URLは x.com/intent/post で段落構成の文面（URL含む）を渡す', () => {
@@ -122,13 +124,122 @@ describe('buildShareParams / URL / 文面', () => {
     );
     expect(intent.origin + intent.pathname).toBe('https://x.com/intent/post');
     const text = intent.searchParams.get('text') ?? '';
-    expect(text).toContain('15秒モードでスコア8512.340でした');
+    expect(text).toContain('【15秒モード】スコア 8512.340');
     expect(text.split('\n\n')).toContain(
       'https://minigun-recoil.kuma6box.com/?s=8512.340&m=time15s',
     );
-    expect(text.split('\n\n')).toContain('#ミニガン反動制御 #スコアアタック');
+    expect(text.split('\n\n')).toContain(
+      '#ミニガン反動制御 #スコアアタック #ブラウザゲーム',
+    );
     // URLは文面内の段落として渡すため、別パラメータでの二重付与はしない
     expect(intent.searchParams.get('url')).toBeNull();
+  });
+});
+
+describe('スコア帯と共有文面（両モード×high/mid/low・境界値）', () => {
+  const HIGH =
+    '暴れるミニガンを力でねじ伏せた！！このスコア、超えられるもんなら超えてみろ！！';
+  const MID = '暴れるミニガンに食らいついた！！これ以上ねじ伏せられるやついる！？';
+  const LOW =
+    '暴れるミニガンに完全敗北！！天井を蜂の巣にして終わったんだが、誰か敵をとってくれ！！';
+  const HASHTAGS = '#ミニガン反動制御 #スコアアタック #ブラウザゲーム';
+
+  function shareFor(totalScore: number, mode: ShareParams['mode']): ShareParams {
+    const share = buildShareParams({ totalScore, mode });
+    expect(share).not.toBeNull();
+    return share!;
+  }
+
+  function textFor(totalScore: number, mode: ShareParams['mode']): string {
+    const share = shareFor(totalScore, mode);
+    return buildShareText(share, buildShareUrl(CANONICAL_ORIGIN, share));
+  }
+
+  it.each([
+    // BURST_100（100発）: >=7000 high / >=3000 mid / それ以外 low
+    [2999.999, 'BURST_100', 'low', LOW],
+    [3000, 'BURST_100', 'mid', MID],
+    [6999.999, 'BURST_100', 'mid', MID],
+    [7000, 'BURST_100', 'high', HIGH],
+    // TIME_15S（15秒）: >=18000 high / >=8000 mid / それ以外 low
+    [7999.999, 'TIME_15S', 'low', LOW],
+    [8000, 'TIME_15S', 'mid', MID],
+    [17999.999, 'TIME_15S', 'mid', MID],
+    [18000, 'TIME_15S', 'high', HIGH],
+  ] as const)(
+    '境界値 %s (%s) は %s 帯で見出しも一致する',
+    (totalScore, mode, band, headline) => {
+      const share = shareFor(totalScore, mode);
+      expect(getShareScoreBand(share)).toBe(band);
+      expect(buildShareText(share, 'https://example.com/?s=x').split('\n\n')[0]).toBe(
+        headline,
+      );
+    },
+  );
+
+  it('100発モードの high/mid/low 全文を生成する', () => {
+    expect(textFor(7000, 'BURST_100')).toBe(
+      [
+        HIGH,
+        '【100発モード】スコア 7000.000',
+        'https://minigun-recoil.kuma6box.com/?s=7000.000&m=burst100',
+        HASHTAGS,
+      ].join('\n\n'),
+    );
+    expect(textFor(3000, 'BURST_100')).toBe(
+      [
+        MID,
+        '【100発モード】スコア 3000.000',
+        'https://minigun-recoil.kuma6box.com/?s=3000.000&m=burst100',
+        HASHTAGS,
+      ].join('\n\n'),
+    );
+    expect(textFor(2999.999, 'BURST_100')).toBe(
+      [
+        LOW,
+        '【100発モード】スコア 2999.999',
+        'https://minigun-recoil.kuma6box.com/?s=2999.999&m=burst100',
+        HASHTAGS,
+      ].join('\n\n'),
+    );
+  });
+
+  it('15秒モードの high/mid/low 全文を生成する', () => {
+    expect(textFor(18000, 'TIME_15S')).toBe(
+      [
+        HIGH,
+        '【15秒モード】スコア 18000.000',
+        'https://minigun-recoil.kuma6box.com/?s=18000.000&m=time15s',
+        HASHTAGS,
+      ].join('\n\n'),
+    );
+    expect(textFor(8000, 'TIME_15S')).toBe(
+      [
+        MID,
+        '【15秒モード】スコア 8000.000',
+        'https://minigun-recoil.kuma6box.com/?s=8000.000&m=time15s',
+        HASHTAGS,
+      ].join('\n\n'),
+    );
+    expect(textFor(7999.999, 'TIME_15S')).toBe(
+      [
+        LOW,
+        '【15秒モード】スコア 7999.999',
+        'https://minigun-recoil.kuma6box.com/?s=7999.999&m=time15s',
+        HASHTAGS,
+      ].join('\n\n'),
+    );
+  });
+
+  it('上限スコアでも帯判定と段落構成が壊れない', () => {
+    expect(getShareScoreBand(shareFor(10000, 'BURST_100'))).toBe('high');
+    expect(getShareScoreBand(shareFor(27000, 'TIME_15S'))).toBe('high');
+    expect(getShareScoreBand(shareFor(0, 'BURST_100'))).toBe('low');
+    expect(getShareScoreBand(shareFor(0, 'TIME_15S'))).toBe('low');
+    for (const text of [textFor(7000, 'BURST_100'), textFor(0, 'TIME_15S')]) {
+      expect(text.split('\n\n')).toHaveLength(4);
+      expect(text.match(/#/g)).toHaveLength(3);
+    }
   });
 });
 

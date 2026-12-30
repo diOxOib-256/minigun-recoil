@@ -98,12 +98,12 @@ describe('ResultSummary', () => {
     const href = new URL(link.getAttribute('href') ?? '');
     expect(href.origin + href.pathname).toBe('https://x.com/intent/post');
     const text = href.searchParams.get('text') ?? '';
-    // 段落構成: タイトル／スコアとモード／正URL／ハッシュタグ（空行区切り）
+    // 段落構成: スコア帯の見出し（100発は <3000 で low）／モードとスコア／正URL／ハッシュタグ（空行区切り）
     expect(text.split('\n\n')).toEqual([
-      'ミニガンの反動制御',
-      `100発モードでスコア${summary.totalScore.toFixed(3)}でした`,
+      '暴れるミニガンに完全敗北！！天井を蜂の巣にして終わったんだが、誰か敵をとってくれ！！',
+      `【100発モード】スコア ${summary.totalScore.toFixed(3)}`,
       `https://minigun-recoil.kuma6box.com/?s=${summary.totalScore.toFixed(3)}&m=burst100`,
-      '#ミニガン反動制御 #スコアアタック',
+      '#ミニガン反動制御 #スコアアタック #ブラウザゲーム',
     ]);
     // 共有先は workers.dev や表示中の origin ではなく正サブドメインに統一する
     expect(text).not.toContain('workers.dev');

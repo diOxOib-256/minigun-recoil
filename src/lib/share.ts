@@ -188,17 +188,45 @@ export function buildOgpImageUrl(origin: string, share: ShareParams): string {
   return `${base}${OGP_IMAGE_PATH}?s=${encodeURIComponent(share.scoreText)}&m=${encodeURIComponent(share.modeParam)}`;
 }
 
-const SHARE_HASHTAGS = ['ミニガン反動制御', 'スコアアタック'] as const;
+const SHARE_HASHTAGS = ['ミニガン反動制御', 'スコアアタック', 'ブラウザゲーム'] as const;
+
+/** スコア帯（大きいほど良い。モードごとに閾値が異なる） */
+export type ShareScoreBand = 'high' | 'mid' | 'low';
+
+/**
+ * モード別のスコア帯判定（小数第3位固定の数値スコアで判定）。
+ * - BURST_100: >= 7000 で high、>= 3000 で mid、それ以外 low
+ * - TIME_15S: >= 18000 で high、>= 8000 で mid、それ以外 low
+ */
+export function getShareScoreBand(share: ShareParams): ShareScoreBand {
+  const thresholds =
+    share.mode === 'BURST_100'
+      ? { high: 7000, mid: 3000 }
+      : { high: 18000, mid: 8000 };
+  if (share.score >= thresholds.high) {
+    return 'high';
+  }
+  if (share.score >= thresholds.mid) {
+    return 'mid';
+  }
+  return 'low';
+}
+
+const SHARE_HEADLINE_BY_BAND: Readonly<Record<ShareScoreBand, string>> = {
+  high: '暴れるミニガンを力でねじ伏せた！！このスコア、超えられるもんなら超えてみろ！！',
+  mid: '暴れるミニガンに食らいついた！！これ以上ねじ伏せられるやついる！？',
+  low: '暴れるミニガンに完全敗北！！天井を蜂の巣にして終わったんだが、誰か敵をとってくれ！！',
+};
 
 /**
  * X投稿画面に載せる共有文面。
- * タイトル／スコアとモード／URL／ハッシュタグを空行区切りの段落に分け、
+ * スコア帯の見出し／モードとスコア／URL／ハッシュタグを空行区切りの段落に分け、
  * 改行を入れて読みやすくする（URLは文面内の段落として含める）。
  */
 export function buildShareText(share: ShareParams, shareUrl: string): string {
   return [
-    'ミニガンの反動制御',
-    `${share.modeLabel}モードでスコア${share.scoreText}でした`,
+    SHARE_HEADLINE_BY_BAND[getShareScoreBand(share)],
+    `【${share.modeLabel}モード】スコア ${share.scoreText}`,
     shareUrl,
     SHARE_HASHTAGS.map((tag) => `#${tag}`).join(' '),
   ].join('\n\n');
