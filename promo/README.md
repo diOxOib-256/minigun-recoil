@@ -25,7 +25,8 @@ node promo/generate-x-video.mjs
 - 出力: `promo/minigun-x-intro.mp4`
 - 代表フレーム: `/tmp/minigun-x-video-016-frames/` に出力される（変更する場合は `--frames-dir`）
 - 必要なツール: node / npm / ffmpeg / ffprobe。Chromium は
-  `~/.cache/ms-playwright` 配下のもの（または環境変数 `PROMO_CHROMIUM_PATH`）を使う。
+  `~/.cache/ms-playwright` 配下のフルChromium（または環境変数 `PROMO_CHROMIUM_PATH`）を使う。
+  フルChromiumが無い場合はエラーになる（headless shell は `PROMO_ALLOW_HEADLESS_SHELL=1` 指定時のみ警告付きで使用）。
 
 ## 撮影方式
 

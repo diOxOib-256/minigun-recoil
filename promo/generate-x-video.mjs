@@ -40,8 +40,10 @@
  *   --frames-dir  既定: /tmp/minigun-x-video-016-frames
  *
  *   なお dist/ が無い場合は自動で `npm run build` を実行する。
- *   Chromium 実行ファイルの解決順は scripts/generate-ogp.mjs と同じ
- *   （環境変数 PROMO_CHROMIUM_PATH → ~/.cache/ms-playwright の最新 chromium）。
+ *   Chromium 実行ファイルは環境変数 PROMO_CHROMIUM_PATH、なければ
+ *   ~/.cache/ms-playwright の最新フルChromium（chromium-<version>/chrome）を使う。
+ *   フルChromiumが無い場合はエラー（headless shell へ無言フォールバックしない）。
+ *   headless shell を使う場合のみ PROMO_ALLOW_HEADLESS_SHELL=1 を明示する。
  *
  * 前提ツール: node / npm / ffmpeg / ffprobe（PATH 上にあること）
  */
@@ -189,9 +191,11 @@ function findFreePort() {
 function findChromiumExecutable() {
   if (process.env.PROMO_CHROMIUM_PATH) return process.env.PROMO_CHROMIUM_PATH;
   const cacheDir = path.join(process.env.HOME ?? '', '.cache/ms-playwright');
-  // フルChromium（chrome）を優先し、headless shell はフォールバックにする。
+  // フルChromium（chrome）のみを正式サポートする。
   // headless shell ではポインタロック時のマウス移動（movementX/Y）の挙動が異なり、
   // 照準が暴走して撮影が成立しないことを確認済み（2026-12-31 検証）。
+  // フルChromiumが見つからない場合は明示的にエラーにする（無言フォールバックしない）。
+  // やむを得ない場合は PROMO_ALLOW_HEADLESS_SHELL=1 で警告付きフォールバックを許可する。
   const tier1 = [];
   const tier2 = [];
   if (existsSync(cacheDir)) {
@@ -222,7 +226,19 @@ function findChromiumExecutable() {
   const byVersion = (a, b) => b.version - a.version || b.mtime - a.mtime;
   tier1.sort(byVersion);
   tier2.sort(byVersion);
-  return tier1[0]?.full ?? tier2[0]?.full;
+  if (tier1[0]) return tier1[0].full;
+  if (tier2[0] && process.env.PROMO_ALLOW_HEADLESS_SHELL === '1') {
+    console.warn(
+      `[promo] WARNING: full Chromium not found; falling back to headless shell ${tier2[0].full} ` +
+        '(PROMO_ALLOW_HEADLESS_SHELL=1). Pointer-lock mouse movement may differ and the capture may fail.',
+    );
+    return tier2[0].full;
+  }
+  throw new Error(
+    'full Chromium not found under ~/.cache/ms-playwright (chromium-*/chrome). ' +
+      'Install it (e.g. `npx playwright-core install chromium`) or set PROMO_CHROMIUM_PATH. ' +
+      'Headless-shell fallback requires PROMO_ALLOW_HEADLESS_SHELL=1.',
+  );
 }
 
 async function waitForServer(url, child, timeoutMs = 60000) {
@@ -384,7 +400,7 @@ async function main() {
 
     // プロモーション用オーバーレイ（字幕・URL）を注入する（初期は非表示）
     await page.evaluate(
-      ({ caption1, caption2, urlText }) => {
+      ({ urlText }) => {
         const style = document.createElement('style');
         style.id = 'promo-style';
         style.textContent = `
@@ -417,13 +433,25 @@ async function main() {
             caption.style.display = 'none';
           }
         };
+        const hiddenActions = [];
         window.__promoUrl = (show) => {
           url.style.display = show ? 'block' : 'none';
+          // URLバナーがリザルトのアクションボタン（リトライ/Xで共有/タイトル）に
+          // 重なって文字が切れるのを防ぐため、バナー表示中はボタンを隠す（撮影用注入のみ）。
+          const labels = ['リトライ', 'Xで共有', 'タイトル'];
+          if (show) {
+            for (const el of document.querySelectorAll('button, a')) {
+              if (labels.includes(el.textContent.trim()) && el.style.display !== 'none') {
+                hiddenActions.push(el);
+                el.style.display = 'none';
+              }
+            }
+          } else {
+            for (const el of hiddenActions.splice(0)) el.style.display = '';
+          }
         };
-        void caption1;
-        void caption2;
       },
-      { caption1: CAPTION_1, caption2: CAPTION_2, urlText: URL_TEXT },
+      { urlText: URL_TEXT },
     );
 
     // モード選択（15秒）とスタート（この間の画面は動画では使わない）。
