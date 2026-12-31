@@ -218,3 +218,29 @@ export function sortByLayerDepthOrder<T>(
     return compareDepthThenOrder(getDepth(a), getOrder(a), getDepth(b), getOrder(b));
   });
 }
+
+/**
+ * layer 昇順にソート済みの列を、同一 layer の連続ランへ分割する（元の順序は保持）。
+ *
+ * RangeCanvas の描画で使う: 同一 layer 内にプロシージャル図形（床のレーン線等）と
+ * GLB 三角形が混ざる場合、図形の挿入で GLB 群を複数回に分けて深度バッファへ
+ * 流すと、後続バッチが深度に関係なく前バッチを上書きし、重なる面の勝者が
+ * カメラ角度で入れ替わる（手前柱で灰色面が黒い面にはみ出す点滅の原因だった）。
+ * ラン単位で「図形を先に描き、GLB 群は1バッチで深度解決」することで、
+ * 同一 layer 内の GLB 同士の前後関係をピクセル単位で一貫させる。
+ */
+export function splitByLayerRuns<T>(
+  sortedItems: readonly T[],
+  getLayer: (item: T) => number,
+): T[][] {
+  const runs: T[][] = [];
+  for (const item of sortedItems) {
+    const last = runs[runs.length - 1];
+    if (last && getLayer(last[0]) === getLayer(item)) {
+      last.push(item);
+    } else {
+      runs.push([item]);
+    }
+  }
+  return runs;
+}

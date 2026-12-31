@@ -44,7 +44,7 @@ import type {
   RunSummary,
 } from './types/scoreAttack.ts';
 
-export const APP_VERSION = 'v0.8.3';
+export const APP_VERSION = 'v0.8.4';
 
 type Phase = 'title' | 'playing' | 'result';
 

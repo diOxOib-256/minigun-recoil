@@ -32,6 +32,7 @@ import {
   projectCameraSpacePoint,
   SCENE_NEAR_DEPTH,
   sortByLayerDepthOrder,
+  splitByLayerRuns,
   worldToCameraSpace,
 } from '../engine/nearClip.ts';
 import {
@@ -675,6 +676,12 @@ function drawScene(
     // Painter の平均深度順では大きさの違う重なり面で順序が反転し、
     // 的スタンドの黄色板・天井照明・柱がカメラの向きで出入りしていた。
     // 深度バッファが使えない環境では従来の Painter fill へフォールバックする。
+    //
+    // 同一 layer 内ではプロシージャル図形（床レーン・ティック等）を先に描き、
+    // GLB 群は layer ラン全体を1バッチで深度解決する。図形の挿入位置で
+    // GLB を複数バッチへ分割すると後続バッチが深度によらず上書きし、
+    // 手前柱（layer 2）でレーン線の深度に挟まれた三角形の勝者が
+    // カメラ角度で入れ替わって灰色面が黒い面へはみ出していた（v0.8.4）。
     const drawGlbPainter = (tri: ProjectedGlbTriangle): void => {
       const [s0, s1, s2] = tri.screen;
       ctx.beginPath();
@@ -685,30 +692,9 @@ function drawScene(
       ctx.fillStyle = tri.fill;
       ctx.fill();
     };
-    let pendingGlb: ProjectedGlbTriangle[] = [];
-    let pendingGlbLayer = Number.NaN;
-    const flushGlb = (): void => {
-      if (pendingGlb.length === 0) {
-        return;
-      }
-      if (!drawGlbTrianglesDepthBuffered(ctx, pendingGlb, viewport, dpr)) {
-        for (const tri of pendingGlb) {
-          drawGlbPainter(tri);
-        }
-      }
-      pendingGlb = [];
-      pendingGlbLayer = Number.NaN;
-    };
-    for (const entry of sortedRenderList) {
-      if (entry.kind === 'glb') {
-        if (pendingGlb.length > 0 && entry.tri.layer !== pendingGlbLayer) {
-          flushGlb();
-        }
-        pendingGlb.push(entry.tri);
-        pendingGlbLayer = entry.tri.layer;
-        continue;
-      }
-      flushGlb();
+    const drawPolyEntry = (
+      entry: Extract<RenderEntry, { kind: 'poly' }>,
+    ): void => {
       const { item, screen, depth, partial } = entry;
       ctx.beginPath();
       ctx.moveTo(screen[0].x, screen[0].y);
@@ -743,8 +729,24 @@ function drawScene(
         ctx.lineWidth = item.lineWidth;
         ctx.stroke();
       }
+    };
+    for (const layerRun of splitByLayerRuns(sortedRenderList, entryLayer)) {
+      const glbBatch: ProjectedGlbTriangle[] = [];
+      for (const entry of layerRun) {
+        if (entry.kind === 'glb') {
+          glbBatch.push(entry.tri);
+        } else {
+          drawPolyEntry(entry);
+        }
+      }
+      if (glbBatch.length > 0) {
+        if (!drawGlbTrianglesDepthBuffered(ctx, glbBatch, viewport, dpr)) {
+          for (const tri of glbBatch) {
+            drawGlbPainter(tri);
+          }
+        }
+      }
     }
-    flushGlb();
   } finally {
     ctx.restore();
   }

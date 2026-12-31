@@ -7,6 +7,7 @@ import {
 } from './rangeAssets.ts';
 import type { RangeTextureImage } from './rangeAssets.ts';
 import {
+  clearGlbRasterBuffer,
   collectRangeModelTriangles,
   createGlbRasterBuffer,
   GLB_NEAR_CLIP_DEPTH,
@@ -26,6 +27,7 @@ import {
   screenTriangleArea2,
 } from './rangeTextureProjector.ts';
 import { createCamera3D, projectPoint } from './camera3d.ts';
+import { sortByLayerDepthOrder, splitByLayerRuns } from './nearClip.ts';
 import type { Vec3 } from './camera3d.ts';
 import type { GlbTriangle, ParsedGlbModel } from './glbLoader.ts';
 
@@ -464,6 +466,99 @@ describe('部品 GLB 深度バッファ描画（Painter 平均深度の反転対
       // 手前の黒い面（rib）が勝ち続ける: 暗く、灰色(core 69,79,92相当)より十分暗い
       expect(r + g + b, `pitch=${pitchDeg}`).toBeLessThan(160);
     }
+  });
+
+  it('同一 layer の図形に GLB 群を挟まれても手前柱の黒い面が勝つ（v0.8.4）', () => {
+    // 手前柱（layer 2）では床レーン／ティック（同 layer 2 のポリゴン）の
+    // 平均深度が柱の三角形群の平均深度範囲に食い込み、旧実装では GLB を
+    // 図形の挿入位置で複数バッチに分けて深度バッファへ流していた。
+    // 後続バッチは深度によらず上書きするため、平均深度が小さい（＝後描きに
+    // なる）奥の灰色面が手前の黒い面にはみ出す点滅が起きていた。
+    // ここでは「平均深度が両三角形の間にある同 layer 図形」を挟んだ
+    // 描画リストで、旧来の分割描画（再現）と layer ラン一括描画（現行）を比べる。
+    const dark: [number, number, number] = [31, 33, 38];
+    const grey: [number, number, number] = [69, 79, 92];
+    const pillarPlacement = { modelKey: 'ballisticPanel' as const, position: { x: 3.36, y: 0, z: 2 }, layer: 2 };
+    const wideViewport = { width: 1280, height: 720 };
+    // 奥の灰色の大きな前面（z=-0.20）と、手前に傾いた黒い小面（重なり部では
+    // z=-0.217 で灰色より手前だが、重心深度は灰色より奥になるよう傾ける）
+    const pillarModel = modelOf(
+      ...frontQuad(-0.12, 0.12, 0.08, 3.32, -0.2, grey),
+      tri(
+        { x: -0.03, y: 1.0, z: -0.28 },
+        { x: -0.03, y: 1.2, z: -0.28 },
+        { x: 0.03, y: 1.0, z: 0.1 },
+        dark,
+        { x: 0, y: 0, z: -1 },
+      ),
+    );
+    const sample: Vec3 = { x: 3.36 - 0.02, y: 1.1, z: 2 - 0.217 };
+    let onScreenFrames = 0;
+    let oldBleedFrames = 0;
+    for (let yawDeg = 16; yawDeg <= 24; yawDeg += 0.25) {
+      for (const pitchDeg of [-10, 0, 10]) {
+        const cam = createCamera3D({
+          yawRad: (yawDeg * Math.PI) / 180,
+          pitchRad: (pitchDeg * Math.PI) / 180,
+        });
+        const centre = projectPoint(cam, sample, wideViewport);
+        if (!centre || centre.x < 0 || centre.x >= wideViewport.width || centre.y < 0 || centre.y >= wideViewport.height) {
+          continue;
+        }
+        const tris = projectRangeModel(pillarModel, pillarPlacement, cam, wideViewport);
+        // 両三角形の重心深度の間にある平均深度を持つ同 layer 図形（ティック相当）
+        const greyDepth = projectPoint(cam, { x: 3.36, y: 1.7, z: 1.8 }, wideViewport)!.depth;
+        const darkDepth = projectPoint(cam, { x: 3.36, y: 1.1, z: 2 - 0.153 }, wideViewport)!.depth;
+        const dummyDepth = (greyDepth + darkDepth) / 2;
+        type Entry =
+          | { kind: 'glb'; tri: (typeof tris)[number]; depth: number; order: number }
+          | { kind: 'poly'; depth: number; order: number };
+        const entries: Entry[] = [
+          ...tris.map((tri) => ({ kind: 'glb' as const, tri, depth: tri.depth, order: tri.order })),
+          { kind: 'poly', depth: dummyDepth, order: 0 },
+        ];
+        const sorted = sortByLayerDepthOrder(entries, () => 2, (e) => e.depth, (e) => e.order);
+        const pxX = Math.round(centre.x);
+        const pxY = Math.round(centre.y);
+        const sumAt = (data: Uint8ClampedArray): number => {
+          const p = (pxY * wideViewport.width + pxX) * 4;
+          return data[p] + data[p + 1] + data[p + 2];
+        };
+        // 現行方式: layer ラン単位で GLB 群を1バッチ深度解決（RangeCanvas と同じ分割）
+        const groupedBuffer = createGlbRasterBuffer(wideViewport.width, wideViewport.height);
+        for (const run of splitByLayerRuns(sorted, () => 2)) {
+          rasterizeGlbTriangles(groupedBuffer, run.filter((e) => e.kind === 'glb').map((e) => e.tri));
+        }
+        expect(sumAt(groupedBuffer.data), `yaw=${yawDeg} pitch=${pitchDeg}`).toBeLessThan(160);
+        // 旧方式の再現: 図形の位置で分割し各セグメントを順に上書きする
+        const legacyOut = new Uint8ClampedArray(wideViewport.width * wideViewport.height * 4);
+        const segBuffer = createGlbRasterBuffer(wideViewport.width, wideViewport.height);
+        let segment: (typeof tris)[number][] = [];
+        const flushSegment = (): void => {
+          if (segment.length === 0) return;
+          clearGlbRasterBuffer(segBuffer);
+          rasterizeGlbTriangles(segBuffer, segment);
+          for (let i = 0; i < segBuffer.writtenCount; i += 1) {
+            const idx = segBuffer.written[i] * 4;
+            legacyOut[idx] = segBuffer.data[idx];
+            legacyOut[idx + 1] = segBuffer.data[idx + 1];
+            legacyOut[idx + 2] = segBuffer.data[idx + 2];
+            legacyOut[idx + 3] = 255;
+          }
+          segment = [];
+        };
+        for (const entry of sorted) {
+          if (entry.kind === 'glb') segment.push(entry.tri);
+          else flushSegment();
+        }
+        flushSegment();
+        onScreenFrames += 1;
+        if (sumAt(legacyOut) >= 160) oldBleedFrames += 1;
+      }
+    }
+    // 検証範囲が実際に画面内へ入り、旧方式では滲みが再現する条件であること
+    expect(onScreenFrames).toBeGreaterThan(0);
+    expect(oldBleedFrames).toBeGreaterThan(0);
   });
 });
 

@@ -11,6 +11,7 @@ import {
   projectCameraSpacePoint,
   SCENE_NEAR_DEPTH,
   sortByLayerDepthOrder,
+  splitByLayerRuns,
   worldToCameraSpace,
 } from './nearClip.ts';
 import type { CameraClipVertex } from './nearClip.ts';
@@ -161,6 +162,24 @@ describe('安定ソート（量子化深度＋タイブレーク）', () => {
       [...items].reverse(), (i) => i.layer, (i) => i.depth, (i) => i.order,
     );
     expect(reversed).toEqual(sorted);
+  });
+
+  it('splitByLayerRuns は同一 layer の連続ランへ順序を保って分割する', () => {
+    const items = [
+      { layer: 0, id: 'a' },
+      { layer: 2, id: 'b' },
+      { layer: 2, id: 'c' },
+      { layer: 2, id: 'd' },
+      { layer: 6, id: 'e' },
+    ];
+    expect(splitByLayerRuns(items, (i) => i.layer).map((run) => run.map((i) => i.id))).toEqual([
+      ['a'],
+      ['b', 'c', 'd'],
+      ['e'],
+    ]);
+    expect(splitByLayerRuns([], (i: { layer: number }) => i.layer)).toEqual([]);
+    // 元配列は無傷
+    expect(items.map((i) => i.id)).toEqual(['a', 'b', 'c', 'd', 'e']);
   });
 });
 
