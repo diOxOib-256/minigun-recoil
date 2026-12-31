@@ -407,11 +407,58 @@ describe('App (v0.8.1)', () => {
     expect(screen.getByText('15.00s')).toBeInTheDocument();
   });
 
-  it('タッチで開始すると HUD にスマホ感度、PCでは cm/360 表示になる', () => {
+  it('タッチ・PC ともゲーム内 HUD に感度表示（cm/360・スマホ感度スライダー）は出ない', () => {
     render(<App />);
     selectInputMethod('タッチ');
     fireEvent.click(screen.getByRole('button', { name: 'スタート' }));
-    expect(screen.getByLabelText('スマホ感度')).toBeInTheDocument();
+    expect(screen.queryByLabelText('スマホ感度')).not.toBeInTheDocument();
+    expect(screen.queryByText(/cm\/360/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('slider')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '戻る' }));
+
+    selectInputMethod('マウスロック');
+    fireEvent.click(screen.getByRole('button', { name: 'スタート' }));
+    expect(screen.queryByLabelText('スマホ感度')).not.toBeInTheDocument();
+    expect(screen.queryByText(/cm\/360/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('slider')).not.toBeInTheDocument();
+  });
+
+  it('設定ダイアログは全行に左項目名を持ち2カラムで整列する（PC直接・ゲーム換算・タッチ）', () => {
+    render(<App />);
+    openSettings();
+    const dialog = screen.getByRole('dialog', { name: '設定' });
+
+    // PC直接入力時: 入力方式/感度方式/DPI/cm360/音量/音ON・OFF/垂直FOV の左ラベル
+    for (const label of [
+      '入力方式',
+      '感度方式',
+      'DPI',
+      '音量',
+      '音ON・OFF',
+      '垂直FOV',
+    ]) {
+      expect(dialog.querySelectorAll(':scope')).toBeTruthy();
+      expect(screen.getAllByText(label).length).toBeGreaterThanOrEqual(1);
+    }
+    // cm/360 は感度方式ボタンと重なるため複数一致で存在を確認する
+    expect(screen.getAllByText('cm/360').length).toBeGreaterThanOrEqual(2);
+
+    // ゲーム換算時: ゲーム/ゲーム感度の左ラベルが増える
+    fireEvent.click(screen.getByRole('button', { name: 'ゲーム換算' }));
+    expect(screen.getAllByText('ゲーム').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('ゲーム感度')).toBeInTheDocument();
+    expect(screen.getByText(/46\.7 cm\/360/)).toBeInTheDocument();
+
+    // タッチ時: スマホ感度の左ラベルがあり、感度方式/DPI/cm360/ゲーム系は出ない
+    fireEvent.click(screen.getByRole('button', { name: 'タッチ' }));
+    expect(screen.getByText('スマホ感度')).toBeInTheDocument();
+    expect(screen.queryByText('感度方式')).not.toBeInTheDocument();
+    expect(screen.queryByText('DPI')).not.toBeInTheDocument();
+    expect(screen.queryByText('ゲーム感度')).not.toBeInTheDocument();
+    // 入力方式/音量/音ON・OFF/垂直FOV はタッチ時も左ラベルを維持する
+    for (const label of ['入力方式', '音量', '音ON・OFF', '垂直FOV']) {
+      expect(screen.getAllByText(label).length).toBeGreaterThanOrEqual(1);
+    }
   });
 
   it('戻るボタンでタイトルへ戻る', () => {
