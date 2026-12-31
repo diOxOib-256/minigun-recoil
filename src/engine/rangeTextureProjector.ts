@@ -1,4 +1,13 @@
-import { projectPoint } from './camera3d.ts';
+import {
+  clipPolygonNearPlane,
+  expandScreenTriangle,
+  fanTriangulate,
+  projectCameraSpacePoint,
+  SCENE_NEAR_DEPTH,
+  SCREEN_TRI_EXPANSION_PX,
+  worldToCameraSpace,
+} from './nearClip.ts';
+import type { CameraClipVertex } from './nearClip.ts';
 import type { Camera3D, Vec3, ViewportSize } from './camera3d.ts';
 import type { RangeTextureImage } from './rangeAssets.ts';
 
@@ -22,6 +31,8 @@ export interface SubQuad {
   readonly v0: number;
   readonly u1: number;
   readonly v1: number;
+  /** 4角それぞれの正確な UV（corners と同順）。クリップ後の補間に使う */
+  readonly uvCorners: readonly [UvPoint, UvPoint, UvPoint, UvPoint];
 }
 
 export interface ScreenTri {
@@ -125,6 +136,7 @@ export function divideQuad(
         v0: tl.uv.v,
         u1: br.uv.u,
         v1: br.uv.v,
+        uvCorners: [tl.uv, tr.uv, br.uv, bl.uv],
       });
     }
   }
@@ -263,7 +275,11 @@ export function depthFogAlpha(depth: number): number {
 
 /**
  * ワールドクワッド1面をサブクワッド分割してテクスチャ射影描画する。
- * 射影に失敗したサブクワッドはスキップし、描けた三角形数を返す。
+ *
+ * 各サブクワッドはカメラ空間へ変換してから near 平面でポリゴンクリップし
+ * （頂点が1つでも手前なら丸ごと捨てない）、UV を辺上で補間して扇形分割する。
+ * これによりカメラを大きく振っても手前の壁・床・天井がサブクワッド単位で
+ * 脱落・点滅しない。各三角形は重心基準で微小膨張させ継ぎ目クラックを防ぐ。
  * 呼び出し側は事前にフォールバック色で全面を塗っておくこと
  * （継ぎ目の隙間を背景色でなく単色が埋める）。
  */
@@ -277,54 +293,69 @@ export function drawTexturedQuad(
     cols?: number;
     rows?: number;
     uvs?: readonly [UvPoint, UvPoint, UvPoint, UvPoint];
+    nearDepth?: number;
   } = {},
 ): number {
   const cols = sanitizeSubdivisions(options.cols ?? 6);
   const rows = sanitizeSubdivisions(options.rows ?? 4);
+  const nearDepth = options.nearDepth ?? SCENE_NEAR_DEPTH;
   const subQuads = divideQuad(corners, cols, rows, options.uvs);
   let drawn = 0;
   for (const quad of subQuads) {
-    const projected: { x: number; y: number; depth: number }[] = [];
+    const camPoly: CameraClipVertex[] = quad.corners.map((corner, i) => {
+      const cam = worldToCameraSpace(camera, corner);
+      const uv = quad.uvCorners[i];
+      return { ...cam, u: uv.u, v: uv.v };
+    });
+    const clipped = clipPolygonNearPlane(camPoly, nearDepth);
+    if (clipped.length < 3) {
+      continue;
+    }
+    const screenPoly: { x: number; y: number; depth: number }[] = [];
     let valid = true;
-    for (const corner of quad.corners) {
-      const p = projectPoint(camera, corner, viewport);
+    for (const v of clipped) {
+      const p = projectCameraSpacePoint(camera, v, viewport);
       if (!p) {
         valid = false;
         break;
       }
-      projected.push(p);
+      screenPoly.push(p);
     }
-    if (!valid) {
+    if (!valid || screenPoly.length < 3) {
       continue;
     }
-    const [p0, p1, p2, p3] = projected;
-    const depth = (p0.depth + p1.depth + p2.depth + p3.depth) / 4;
+    const depth =
+      screenPoly.reduce((sum, p) => sum + p.depth, 0) / screenPoly.length;
     const fog = depthFogAlpha(depth);
-    const uvTl: UvPoint = { u: quad.u0, v: quad.v0 };
-    const uvTr: UvPoint = { u: quad.u1, v: quad.v0 };
-    const uvBr: UvPoint = { u: quad.u1, v: quad.v1 };
-    const uvBl: UvPoint = { u: quad.u0, v: quad.v1 };
-    if (
-      drawTexturedTriangle(
-        ctx,
-        image,
-        [uvTl, uvTr, uvBr],
-        { ax: p0.x, ay: p0.y, bx: p1.x, by: p1.y, cx: p2.x, cy: p2.y },
-        fog,
-      )
-    ) {
-      drawn += 1;
-    }
-    if (
-      drawTexturedTriangle(
-        ctx,
-        image,
-        [uvTl, uvBr, uvBl],
-        { ax: p0.x, ay: p0.y, bx: p2.x, by: p2.y, cx: p3.x, cy: p3.y },
-        fog,
-      )
-    ) {
-      drawn += 1;
+    const indexed = clipped.map((v, i) => ({ v, s: screenPoly[i] }));
+    for (const [a, b, c] of fanTriangulate(indexed)) {
+      const expanded = expandScreenTriangle(
+        [
+          { x: a.s.x, y: a.s.y },
+          { x: b.s.x, y: b.s.y },
+          { x: c.s.x, y: c.s.y },
+        ],
+        SCREEN_TRI_EXPANSION_PX,
+      );
+      if (
+        drawTexturedTriangle(
+          ctx,
+          image,
+          [
+            { u: a.v.u ?? 0, v: a.v.v ?? 0 },
+            { u: b.v.u ?? 0, v: b.v.v ?? 0 },
+            { u: c.v.u ?? 0, v: c.v.v ?? 0 },
+          ],
+          {
+            ax: expanded[0].x, ay: expanded[0].y,
+            bx: expanded[1].x, by: expanded[1].y,
+            cx: expanded[2].x, cy: expanded[2].y,
+          },
+          fog,
+        )
+      ) {
+        drawn += 1;
+      }
     }
   }
   return drawn;

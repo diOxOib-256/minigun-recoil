@@ -1,6 +1,13 @@
 import { TUNING } from '../config/tuning.ts';
 import { loadGlbModel } from './glbLoader.ts';
 import type { GlbTriangle, ParsedGlbModel } from './glbLoader.ts';
+import {
+  clipPolygonNearPlane,
+  compareDepthThenOrder,
+  expandScreenTriangle,
+  fanTriangulate,
+} from './nearClip.ts';
+import type { CameraClipVertex } from './nearClip.ts';
 
 /**
  * 武器レンダラーのモデル差し替え抽象レイヤー。
@@ -215,7 +222,14 @@ interface ProjectedTriangle {
   readonly y2: number;
   readonly depth: number;
   readonly fill: string;
+  /** 安定タイブレーク用の挿入順インデックス（ノード順→三角形順→ファン順） */
+  readonly order: number;
 }
+
+/** 武器カメラ空間の near クリップ深度（従来の丸ごと捨て境界と同一値） */
+export const WEAPON_NEAR_CLIP_DEPTH = 0.6;
+/** 武器三角形の継ぎ目クラック防止膨張量（px） */
+export const WEAPON_SCREEN_EXPANSION_PX = 0.5;
 
 interface Point3D {
   x: number;
@@ -411,6 +425,7 @@ export class GlbMinigunRenderer implements WeaponRenderer {
     const pulse = overheat ? 0.5 + 0.5 * Math.sin(spinRad * 2.5 + 1.2) : 0;
 
     const drawList: ProjectedTriangle[] = [];
+    let drawOrder = 0;
 
     const pushTriangles = (
       triangles: readonly GlbTriangle[],
@@ -422,21 +437,17 @@ export class GlbMinigunRenderer implements WeaponRenderer {
         const pb = transformPoint(tri.bx, tri.by, tri.bz, isBarrels);
         const pc = transformPoint(tri.cx, tri.cy, tri.cz, isBarrels);
 
-        if (pa.z < 0.6 || pb.z < 0.6 || pc.z < 0.6) {
+        // near クリップ: カメラ空間でポリゴンごと切断（丸ごと捨てない）
+        const camPoly: CameraClipVertex[] = [pa, pb, pc].map((p) => ({
+          x: p.x, y: p.y, z: p.z,
+        }));
+        const clipped = clipPolygonNearPlane(camPoly, WEAPON_NEAR_CLIP_DEPTH);
+        if (clipped.length < 3) {
           continue;
         }
-
-        const sa = project(pa);
-        const sb = project(pb);
-        const sc = project(pc);
-
-        // スクリーン空間での背面カリング
-        const cross =
-          (sb.sx - sa.sx) * (sc.sy - sa.sy) -
-          (sb.sy - sa.sy) * (sc.sx - sa.sx);
-        if (cross <= 0) {
-          continue;
-        }
+        const screenPoly = clipped.map((v) => project({ x: v.x, y: v.y, z: v.z }));
+        const triDepth =
+          clipped.reduce((sum, v) => sum + v.z, 0) / clipped.length;
 
         const n = transformNormal(tri.nx, tri.ny, tri.nz, isBarrels);
         const nLen = Math.hypot(n.x, n.y, n.z) || 1;
@@ -472,16 +483,36 @@ export class GlbMinigunRenderer implements WeaponRenderer {
           b += 95 * flashReflect;
         }
 
-        drawList.push({
-          x0: sa.sx,
-          y0: sa.sy,
-          x1: sb.sx,
-          y1: sb.sy,
-          x2: sc.sx,
-          y2: sc.sy,
-          depth: (pa.z + pb.z + pc.z) / 3,
-          fill: `rgb(${clampByte(r)},${clampByte(g)},${clampByte(b)})`,
-        });
+        const fill = `rgb(${clampByte(r)},${clampByte(g)},${clampByte(b)})`;
+        // 扇形分割した各部分三角形へスクリーン空間背面カリング＋微小膨張を適用
+        for (const [fa, fb, fc] of fanTriangulate(screenPoly)) {
+          const cross =
+            (fb.sx - fa.sx) * (fc.sy - fa.sy) -
+            (fb.sy - fa.sy) * (fc.sx - fa.sx);
+          if (cross <= 0) {
+            continue;
+          }
+          const expanded = expandScreenTriangle(
+            [
+              { x: fa.sx, y: fa.sy },
+              { x: fb.sx, y: fb.sy },
+              { x: fc.sx, y: fc.sy },
+            ],
+            WEAPON_SCREEN_EXPANSION_PX,
+          );
+          drawList.push({
+            x0: expanded[0].x,
+            y0: expanded[0].y,
+            x1: expanded[1].x,
+            y1: expanded[1].y,
+            x2: expanded[2].x,
+            y2: expanded[2].y,
+            depth: triDepth,
+            fill,
+            order: drawOrder,
+          });
+          drawOrder += 1;
+        }
       }
     };
 
@@ -489,8 +520,8 @@ export class GlbMinigunRenderer implements WeaponRenderer {
       pushTriangles(node.triangles, node.name === 'barrels');
     }
 
-    // Painter's Algorithm（奥から手前へソート）
-    drawList.sort((a, b) => b.depth - a.depth);
+    // Painter's Algorithm（奥から手前へ。量子化深度→安定インデックスで固定）
+    drawList.sort((a, b) => compareDepthThenOrder(a.depth, a.order, b.depth, b.order));
 
     const barrelMid = project(transformPoint(0, 1.28, 0, false));
     const muzzleTip = project(transformPoint(0, 2.04, 0, false));

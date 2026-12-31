@@ -1,4 +1,12 @@
-import { projectPoint } from './camera3d.ts';
+import {
+  clipPolygonNearPlane,
+  compareDepthThenOrder,
+  expandScreenTriangle,
+  fanTriangulate,
+  projectCameraSpacePoint,
+  worldToCameraSpace,
+} from './nearClip.ts';
+import type { CameraClipVertex } from './nearClip.ts';
 import type { Camera3D, Vec3, ViewportSize } from './camera3d.ts';
 import type { GlbTriangle, ParsedGlbModel } from './glbLoader.ts';
 import { RANGE_MODEL_PLACEMENTS } from './rangeAssets.ts';
@@ -18,8 +26,11 @@ import { depthFogAlpha } from './rangeTextureProjector.ts';
  * 的盤（layer 6）はここでは扱わない。
  */
 
-/** near クリップ深度。全頂点がこの値より奥にある三角形だけを描く */
+/** near クリップ深度。カメラ空間でこの深度より手前の部分をポリゴンクリップで切断する */
 export const GLB_NEAR_CLIP_DEPTH = 0.15;
+
+/** GLB 三角形の継ぎ目クラック防止膨張量（px） */
+export const GLB_SCREEN_EXPANSION_PX = 0.5;
 
 /** 部品ごとの明るさ補正（天井照明は発光部品として少し明るくする） */
 export const MODEL_BRIGHTNESS: Readonly<Record<RangeModelKey, number>> = {
@@ -151,8 +162,9 @@ export function shadeGlbTriangleColor(
 
 /**
  * 1 配置分の GLB を投影・カリング・ライティングして描画リスト化する。
- * near クリップ（全頂点 depth > 0.15）と背面カリングを通過した
- * 三角形だけを、奥から手前の順（order は挿入順の連番）で返す。
+ * カメラ空間で near 平面（0.15）へポリゴンクリップし、残った部分を扇形分割して
+ * 描く（1頂点が手前に入っても三角形を丸ごと捨てない）。
+ * 奥から手前の順（量子化深度→安定インデックス）で返す。
  */
 export function projectRangeModel(
   model: ParsedGlbModel,
@@ -182,43 +194,63 @@ export function projectRangeModel(
       if (!isFacingCamera(tri, camera.position)) {
         continue;
       }
-      const pa = projectPoint(camera, tri.a, viewport);
-      const pb = projectPoint(camera, tri.b, viewport);
-      const pc = projectPoint(camera, tri.c, viewport);
-      if (!pa || !pb || !pc) {
+      // near クリップ: カメラ空間でポリゴンごと切断し、残部を扇形分割する
+      const camPoly: CameraClipVertex[] = [tri.a, tri.b, tri.c].map((p) =>
+        worldToCameraSpace(camera, p),
+      );
+      const clipped = clipPolygonNearPlane(camPoly, GLB_NEAR_CLIP_DEPTH);
+      if (clipped.length < 3) {
         continue;
       }
-      // near クリップ: 1頂点でも手前なら三角形ごと落とす（引き伸ばし防止）
-      if (
-        pa.depth <= GLB_NEAR_CLIP_DEPTH ||
-        pb.depth <= GLB_NEAR_CLIP_DEPTH ||
-        pc.depth <= GLB_NEAR_CLIP_DEPTH
-      ) {
+      const screenPoly: { x: number; y: number; depth: number }[] = [];
+      let valid = true;
+      for (const v of clipped) {
+        const p = projectCameraSpacePoint(camera, v, viewport);
+        if (!p) {
+          valid = false;
+          break;
+        }
+        screenPoly.push(p);
+      }
+      if (!valid || screenPoly.length < 3) {
         continue;
       }
-      const depth = (pa.depth + pb.depth + pc.depth) / 3;
-      result.push({
-        screen: [
-          { x: pa.x, y: pa.y },
-          { x: pb.x, y: pb.y },
-          { x: pc.x, y: pc.y },
-        ],
+      const depth =
+        screenPoly.reduce((sum, p) => sum + p.depth, 0) / screenPoly.length;
+      const fill = shadeGlbTriangleColor(
+        [tri.r, tri.g, tri.bChannel],
+        tri.normal,
         depth,
-        fill: shadeGlbTriangleColor(
-          [tri.r, tri.g, tri.bChannel],
-          tri.normal,
+        brightness,
+      );
+      const indexed = clipped.map((v, i) => ({ v, s: screenPoly[i] }));
+      for (const [a, b, c] of fanTriangulate(indexed)) {
+        const expanded = expandScreenTriangle(
+          [
+            { x: a.s.x, y: a.s.y },
+            { x: b.s.x, y: b.s.y },
+            { x: c.s.x, y: c.s.y },
+          ],
+          GLB_SCREEN_EXPANSION_PX,
+        );
+        result.push({
+          screen: [
+            { x: expanded[0].x, y: expanded[0].y },
+            { x: expanded[1].x, y: expanded[1].y },
+            { x: expanded[2].x, y: expanded[2].y },
+          ],
           depth,
-          brightness,
-        ),
-        layer: placement.layer,
-        order,
-        modelKey: placement.modelKey,
-      });
-      order += 1;
+          fill,
+          layer: placement.layer,
+          order,
+          modelKey: placement.modelKey,
+        });
+        order += 1;
+      }
     }
   }
-  // 奥から手前へ（層内ソートの第二キーと整合）。order で安定化する。
-  result.sort((a, b) => b.depth - a.depth || a.order - b.order);
+  // 奥から手前へ（量子化深度→安定インデックス）。同値深度でも入れ替わらない。
+  result.sort((a, b) => compareDepthThenOrder(a.depth, a.order, b.depth, b.order));
   return result;
 }
 

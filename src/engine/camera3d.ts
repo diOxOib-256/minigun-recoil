@@ -147,6 +147,54 @@ function normalize(v: Vec3): Vec3 {
 }
 
 /**
+ * ワールド点をカメラ空間（右 x / 上 y / 前方深度 z）へ変換する。
+ * near-plane クリッピング（`nearClip.ts`）の入力座標として使う。
+ */
+export function worldToCameraSpace(
+  camera: Camera3D,
+  point: Vec3,
+): { x: number; y: number; z: number } {
+  const basis = getCameraBasis(camera);
+  const rel = sub(point, camera.position);
+  return {
+    x: dot(rel, basis.right),
+    y: dot(rel, basis.up),
+    z: dot(rel, basis.forward),
+  };
+}
+
+/**
+ * カメラ空間点を画面へ投影する。深度が 0.05 以下の点は null
+ * （near クリップ済み頂点は常にこれより奥なので通過する）。
+ */
+export function projectCameraSpacePoint(
+  camera: Camera3D,
+  cam: { x: number; y: number; z: number },
+  viewport: ViewportSize,
+): ProjectedPoint | null {
+  if (
+    !Number.isFinite(cam.x) ||
+    !Number.isFinite(cam.y) ||
+    !Number.isFinite(cam.z) ||
+    !Number.isFinite(viewport.width) ||
+    !Number.isFinite(viewport.height) ||
+    viewport.width <= 0 ||
+    viewport.height <= 0
+  ) {
+    return null;
+  }
+  if (cam.z <= 0.05) {
+    return null;
+  }
+  const focal = focalLengthPx(camera, viewport);
+  return {
+    x: viewport.width / 2 + (focal * cam.x) / cam.z,
+    y: viewport.height / 2 - (focal * cam.y) / cam.z,
+    depth: cam.z,
+  };
+}
+
+/**
  * ワールド点を画面へ透視投影する。カメラ後方（depth <= 0.05）の点は null。
  */
 export function projectPoint(
@@ -157,28 +205,11 @@ export function projectPoint(
   if (
     !Number.isFinite(point.x) ||
     !Number.isFinite(point.y) ||
-    !Number.isFinite(point.z) ||
-    !Number.isFinite(viewport.width) ||
-    !Number.isFinite(viewport.height) ||
-    viewport.width <= 0 ||
-    viewport.height <= 0
+    !Number.isFinite(point.z)
   ) {
     return null;
   }
-  const basis = getCameraBasis(camera);
-  const rel = sub(point, camera.position);
-  const depth = dot(rel, basis.forward);
-  if (!Number.isFinite(depth) || depth <= 0.05) {
-    return null;
-  }
-  const focal = focalLengthPx(camera, viewport);
-  const camX = dot(rel, basis.right);
-  const camY = dot(rel, basis.up);
-  return {
-    x: viewport.width / 2 + (focal * camX) / depth,
-    y: viewport.height / 2 - (focal * camY) / depth,
-    depth,
-  };
+  return projectCameraSpacePoint(camera, worldToCameraSpace(camera, point), viewport);
 }
 
 /** 画面点をカメラ原点から伸びるレイ方向（正規化）へ変換する。 */

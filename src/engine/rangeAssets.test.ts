@@ -257,19 +257,22 @@ describe('部品 GLB 射影（カリング・near クリップ・ソート・ラ
     expect(isFacingCamera(worldBack, camera.position)).toBe(false);
   });
 
-  it('near クリップ: 1頂点でも深度 0.15 以下なら三角形ごと落とす', () => {
+  it('near クリップ: 全頂点が手前なら消え、1頂点だけ手前なら残部をポリゴンクリップで描く', () => {
     expect(GLB_NEAR_CLIP_DEPTH).toBe(0.15);
     const nearPlacement = { modelKey: 'targetStand' as const, position: { x: 0, y: 1.6, z: 0.1 }, layer: 4 };
-    // 全頂点が深度 0.1（< 0.15）
+    // 全頂点が深度 0.1（< 0.15）→ クリップ後ポリゴンが空になり消える
     expect(projectRangeModel(modelOf(frontFacingTri()), nearPlacement, camera, VIEWPORT)).toHaveLength(0);
-    // 1頂点だけ手前（深度 0.1）、他は奥
+    // 1頂点だけ手前（深度 0.1）、他は奥 → 三角形を丸ごと捨てず四辺形の残部（扇形2枚）を描く
     const oneNear = tri(
       { x: -0.5, y: -0.5, z: -3.9 },
       { x: -0.5, y: 0.5, z: 0 },
       { x: 0.5, y: -0.5, z: 0 },
     );
     const mixedPlacement = { modelKey: 'targetStand' as const, position: { x: 0, y: 0, z: 4 }, layer: 4 };
-    expect(projectRangeModel(modelOf(oneNear), mixedPlacement, camera, VIEWPORT)).toHaveLength(0);
+    const clipped = projectRangeModel(modelOf(oneNear), mixedPlacement, camera, VIEWPORT);
+    expect(clipped.length).toBeGreaterThanOrEqual(1);
+    expect(clipped.every((t) => t.depth >= GLB_NEAR_CLIP_DEPTH)).toBe(true);
+    expect(clipped.every((t) => t.screen.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)))).toBe(true);
   });
 
   it('奥から手前へソートされ、挿入順で安定する', () => {
@@ -279,6 +282,32 @@ describe('部品 GLB 射影（カリング・near クリップ・ソート・ラ
     const projected = projectRangeModel(modelOf(near, far), placement, camera, VIEWPORT);
     expect(projected).toHaveLength(2);
     expect(projected[0].depth).toBeGreaterThan(projected[1].depth);
+  });
+
+  it('同値バケット深度の三角形は挿入順で固定され、僅かなカメラ移動で反転しない', () => {
+    const placement = { modelKey: 'targetStand' as const, position: { x: 0, y: 0, z: 4 }, layer: 4 };
+    // depth 差 0.001（量子化バケット幅未満）: 生深度だけでは後者が奥だが、
+    // バケット内は挿入順（order）が優先され、前者が先に描かれる＝反転しない
+    const first = tri(
+      { x: -0.5, y: -0.5, z: 0 },
+      { x: -0.5, y: 0.5, z: 0 },
+      { x: 0.5, y: -0.5, z: 0 },
+      [200, 30, 30],
+    );
+    const second = tri(
+      { x: -0.5, y: -0.5, z: 0.001 },
+      { x: -0.5, y: 0.5, z: 0.001 },
+      { x: 0.5, y: -0.5, z: 0.001 },
+      [30, 30, 200],
+    );
+    const projected = projectRangeModel(modelOf(first, second), placement, camera, VIEWPORT);
+    expect(projected).toHaveLength(2);
+    expect(projected[0].order).toBeLessThan(projected[1].order);
+    expect(projected[0].fill).toContain('rgb(');
+    // 赤基調（先に挿入した方）が先に描かれることを色で確認する
+    const channels = (css: string): number[] => css.match(/\d+/g)!.map(Number);
+    expect(channels(projected[0].fill)[0]).toBeGreaterThan(channels(projected[0].fill)[2]);
+    expect(channels(projected[1].fill)[2]).toBeGreaterThan(channels(projected[1].fill)[0]);
   });
 
   it('キーライト方向の法線が逆向き法線より明るい', () => {
@@ -445,7 +474,7 @@ describe('サブクワッド分割テクスチャ射影', () => {
     expect(behindCtx.drawImage).not.toHaveBeenCalled();
   });
 
-  it('drawTexturedQuad は面の一部がカメラ後方でも有効サブクワッドだけを部分描画する', () => {
+  it('drawTexturedQuad は面の一部がカメラ後方でも near クリップで残部を部分描画する', () => {
     // 強く見上げたとき下前角が後方に回る壁を模す（手前下角のみ後方）
     const pitchUpCamera = createCamera3D({ yawRad: 0, pitchRad: 0.5 });
     const wall: readonly [Vec3, Vec3, Vec3, Vec3] = [
@@ -456,8 +485,11 @@ describe('サブクワッド分割テクスチャ射影', () => {
     ];
     const ctx = fakeCtx();
     const drawn = drawTexturedQuad(ctx, fakeImage(), wall, pitchUpCamera, VIEWPORT, { cols: 6, rows: 4 });
+    // クリップにより部分的に手前へ出るサブクワッドも残部（扇形分割）を描くため、
+    // 従来の「完全に見えるサブクワッド×2」より多く描かれ得る
     expect(drawn).toBeGreaterThan(0);
-    expect(drawn).toBeLessThan(6 * 4 * 2);
+    expect(drawn).toBeGreaterThan(6 * 4);
+    expect(ctx.drawImage).toHaveBeenCalledTimes(drawn);
   });
 
   it('深度フォグは手前で 0、奥で上限 0.4', () => {

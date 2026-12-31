@@ -27,6 +27,14 @@ import type {
 import { drawTexturedQuad } from '../engine/rangeTextureProjector.ts';
 import type { UvPoint } from '../engine/rangeTextureProjector.ts';
 import {
+  clipPolygonNearPlane,
+  clipSegmentNearPlane,
+  projectCameraSpacePoint,
+  SCENE_NEAR_DEPTH,
+  sortByLayerDepthOrder,
+  worldToCameraSpace,
+} from '../engine/nearClip.ts';
+import {
   collectRangeModelTriangles,
   hasRangeModel,
 } from '../engine/rangeModelRenderer.ts';
@@ -568,48 +576,101 @@ function drawScene(
     viewport,
   );
   type RenderEntry =
-    | { kind: 'poly'; item: PolyItem; screen: { x: number; y: number }[]; depth: number }
+    | {
+        kind: 'poly';
+        item: PolyItem;
+        screen: { x: number; y: number }[];
+        depth: number;
+        /** near 平面で切断された（元の頂点数と画面頂点数が異なる）部分射影か */
+        partial: boolean;
+      }
     | { kind: 'glb'; tri: ProjectedGlbTriangle; depth: number };
   const entryLayer = (entry: RenderEntry): number =>
     entry.kind === 'poly' ? entry.item.layer : entry.tri.layer;
   const entryOrder = (entry: RenderEntry): number =>
     entry.kind === 'poly' ? entry.item.order : entry.tri.order;
-  const renderList: RenderEntry[] = [];
-  for (const item of items) {
+
+  /**
+   * ワールドポリゴン／線分をカメラ空間で near クリップしてから投影する。
+   * 頂点が1つでも手前に入っても全体を捨てず、残った部分だけを描く
+   * （床ライン・壁面・的リング等の丸ごと脱落＝点滅を防ぐ）。
+   * 2点要素は線分クリップ、それ以外はポリゴンクリップ（扇形分割は描画時に可能）。
+   */
+  const clippedScreenOf = (
+    pts: readonly Vec3[],
+  ): { screen: { x: number; y: number }[]; depth: number } | null => {
+    if (pts.length === 2) {
+      const seg = clipSegmentNearPlane(
+        worldToCameraSpace(camera, pts[0]),
+        worldToCameraSpace(camera, pts[1]),
+        SCENE_NEAR_DEPTH,
+      );
+      if (!seg) {
+        return null;
+      }
+      const screen: { x: number; y: number }[] = [];
+      let depthSum = 0;
+      for (const v of seg) {
+        const p = projectCameraSpacePoint(camera, v, viewport);
+        if (!p) {
+          return null;
+        }
+        screen.push(p);
+        depthSum += p.depth;
+      }
+      return { screen, depth: depthSum / screen.length };
+    }
+    const camPoly = pts.map((pt) => worldToCameraSpace(camera, pt));
+    const clipped = clipPolygonNearPlane(camPoly, SCENE_NEAR_DEPTH);
+    if (clipped.length < 3) {
+      return null;
+    }
     const screen: { x: number; y: number }[] = [];
     let depthSum = 0;
-    let invalidCount = 0;
-    for (const pt of item.pts) {
-      const projected = projectPoint(camera, pt, viewport);
-      if (!projected) {
-        invalidCount += 1;
-        continue;
+    for (const v of clipped) {
+      const p = projectCameraSpacePoint(camera, v, viewport);
+      if (!p) {
+        return null;
       }
-      screen.push(projected);
-      depthSum += projected.depth;
+      screen.push(p);
+      depthSum += p.depth;
     }
-    if (screen.length === 0) {
+    return { screen, depth: depthSum / screen.length };
+  };
+
+  const renderList: RenderEntry[] = [];
+  for (const item of items) {
+    const clippedResult = clippedScreenOf(item.pts);
+    if (!clippedResult) {
       continue;
     }
-    // テクスチャ面は角がカメラ後方に回っても面全体を落とさない。
-    // drawTexturedQuad が有効なサブクワッドだけを描くため、見上げ・見下ろし時も
-    // 壁・床・天井が消えず、欠けるのはカメラ後方のサブクワッドのみになる。
-    // 非テクスチャ要素は従来どおり全頂点有効な場合のみ描く（点滅防止レイヤー不変）。
-    if (invalidCount === 0 || item.texture) {
-      renderList.push({ kind: 'poly', item, screen, depth: depthSum / screen.length });
-    }
+    // テクスチャ面は部分射影でも drawTexturedQuad がクリップ済みサブクワッドだけを描く。
+    // 非テクスチャ面・線分もクリップ後の画面点だけで描き、丸ごと脱落させない。
+    const partial =
+      item.pts.length !== 2 && clippedResult.screen.length !== item.pts.length;
+    renderList.push({
+      kind: 'poly',
+      item,
+      screen: clippedResult.screen,
+      depth: clippedResult.depth,
+      partial,
+    });
   }
   for (const tri of glbTriangles) {
     renderList.push({ kind: 'glb', tri, depth: tri.depth });
   }
-  renderList.sort(
-    (a, b) =>
-      entryLayer(a) - entryLayer(b) || b.depth - a.depth || entryOrder(a) - entryOrder(b),
+  // 厳格レイヤー順（面0→デカール1→fixture/GLB 2〜5→的・リング・弾痕6）→
+  // 量子化深度降順 → 安定インデックス昇順。同値深度でも順序が反転しない。
+  const sortedRenderList = sortByLayerDepthOrder(
+    renderList,
+    entryLayer,
+    (entry) => entry.depth,
+    entryOrder,
   );
 
   ctx.save();
   try {
-    for (const entry of renderList) {
+    for (const entry of sortedRenderList) {
       if (entry.kind === 'glb') {
         const [s0, s1, s2] = entry.tri.screen;
         ctx.beginPath();
@@ -621,15 +682,17 @@ function drawScene(
         ctx.fill();
         continue;
       }
-      const { item, screen, depth } = entry;
+      const { item, screen, depth, partial } = entry;
       ctx.beginPath();
       ctx.moveTo(screen[0].x, screen[0].y);
       for (let i = 1; i < screen.length; i += 1) {
         ctx.lineTo(screen[i].x, screen[i].y);
       }
-      // 部分射影のテクスチャ面（角がカメラ後方の面）は多角形 fill をせず、
-      // 有効なサブクワッドの射影だけを描く（欠けた角は背景グラデーションのまま）。
-      const isPartialTexture = !!item.texture && screen.length !== item.pts.length;
+      // 部分射影のテクスチャ面（角がカメラ後方の面）は単色多角形 fill をせず、
+      // near クリップ済みサブクワッドの射影だけを描く（背景グラデーションが透けるのは
+      // カメラ後方の領域のみで、面全体は脱落しない）。
+      // 非テクスチャ面はクリップ後の多角形をそのまま fill する。
+      const isPartialTexture = !!item.texture && partial;
       if (item.fill && !isPartialTexture) {
         ctx.closePath();
         ctx.fillStyle = shadedColor(item.fill, depth, item.alpha);
@@ -671,9 +734,17 @@ function drawScene(
         const baseR = TUNING.particles.backgroundImpactRadiusWorld;
         const drawProjectedCircle = (radius: number): boolean => {
           const pts = circlePointsOnPlane(impact.surfacePoint as Vec3, impact.surfaceNormal as Vec3, radius, 20);
+          // 円周の一部がカメラ手前に入っても弾痕全体を消さず、near クリップ後の残部を描く
+          const clippedCircle = clipPolygonNearPlane(
+            pts.map((pt) => worldToCameraSpace(camera, pt)),
+            SCENE_NEAR_DEPTH,
+          );
+          if (clippedCircle.length < 3) {
+            return false;
+          }
           ctx.beginPath();
-          for (let i = 0; i < pts.length; i += 1) {
-            const projectedPt = projectPoint(camera, pts[i], viewport);
+          for (let i = 0; i < clippedCircle.length; i += 1) {
+            const projectedPt = projectCameraSpacePoint(camera, clippedCircle[i], viewport);
             if (!projectedPt) {
               return false;
             }
