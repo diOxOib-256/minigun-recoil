@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OGP capture (dev only)</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html, body, #root { height: 100%; margin: 0; overflow: hidden; background: #020617; }
+      .ogp-stage { position: absolute; overflow: hidden; }
+      .ogp-scrim {
+        position: absolute; inset: 0; pointer-events: none;
+        background:
+          linear-gradient(90deg, rgba(2,6,23,0.82) 0%, rgba(2,6,23,0.55) 42%, rgba(2,6,23,0.12) 68%, rgba(2,6,23,0) 82%),
+          linear-gradient(180deg, rgba(2,6,23,0.55) 0%, rgba(2,6,23,0) 34%),
+          linear-gradient(0deg, rgba(2,6,23,0.28) 0%, rgba(2,6,23,0) 26%);
+      }
+      .ogp-copy {
+        position: absolute; left: 64px; top: 118px; pointer-events: none;
+        font-family: "Noto Sans JP", "Noto Sans CJK JP", "Hiragino Kaku Gothic ProN", sans-serif;
+        color: #f8fafc;
+      }
+      .ogp-title {
+        font-size: 74px; font-weight: 700; line-height: 1.15; letter-spacing: 0.02em;
+        text-shadow: 0 3px 18px rgba(0,0,0,0.9), 0 1px 3px rgba(0,0,0,0.9);
+      }
+      .ogp-sub1 {
+        margin-top: 26px; font-size: 35px; font-weight: 700; line-height: 1.35; color: #fbbf24;
+        text-shadow: 0 2px 12px rgba(0,0,0,0.9), 0 1px 3px rgba(0,0,0,0.9);
+      }
+      .ogp-sub2 {
+        margin-top: 10px; font-size: 28px; font-weight: 700; line-height: 1.35; color: #cbd5e1;
+        text-shadow: 0 2px 12px rgba(0,0,0,0.9), 0 1px 3px rgba(0,0,0,0.9);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      // OGP生成専用の撮影ページ（本番ゲームには含まれない）。
+      // 実際の RangeCanvas 描画コードで訓練場＋的＋ミニガンGLBを静止フレーム描画し、
+      // 上からタイトル文言だけを重ねる。HUD・ボタン・レティクルは一切描かない
+      // （RangeCanvas の 'background' バリアントはレティクルなしで1フレーム描画する）。
+      import { createElement, useRef } from 'react';
+      import { createRoot } from 'react-dom/client';
+      import RangeCanvas from '/src/components/RangeCanvas.tsx';
+      import { TUNING } from '/src/config/tuning.ts';
+      import { createInitialSim } from '/src/hooks/useGameLoop.ts';
+      import { GlbMinigunRenderer, MINIGUN_GLB_MANIFEST } from '/src/engine/weaponRenderer.ts';
+      import { loadGlbModel } from '/src/engine/glbLoader.ts';
+      import { createRangeAssetLoader } from '/src/engine/rangeAssets.ts';
+      import '/src/index.css';
+
+      const params = new URLSearchParams(location.search);
+      const num = (key, fallback) => {
+        const v = Number(params.get(key));
+        return params.get(key) !== null && Number.isFinite(v) ? v : fallback;
+      };
+      // 構図パラメータ（既定値は本番OGPの採用構図。検証時の微調整用にクエリで上書き可能）
+      const YAW = num('yaw', -0.18);
+      const PITCH = num('pitch', 0.06);
+      const FOV = num('fov', TUNING.camera.verticalFovDeg);
+      const SPIN = num('spin', 0.85);
+      const HEAT = num('heat', 0.3);
+      const FLASH = num('flash', 0);
+      // 描画自体はズーム倍率 Z で拡大したステージに1200x630の撮影枠で切り抜く
+      // （ゲーム描画コードは無変更で、ミニガンと的を大きく見せるための撮影構図調整）
+      const ZOOM = num('zoom', 1.5);
+      const OX = num('ox', 0.8);
+      const OY = num('oy', 0.62);
+      const stageStyle = {
+        width: `${1200 * ZOOM}px`,
+        height: `${630 * ZOOM}px`,
+        left: `${-(1200 * (ZOOM - 1)) * OX}px`,
+        top: `${-(630 * (ZOOM - 1)) * OY}px`,
+      };
+
+      async function main() {
+        // 武器GLBと訓練場アセット（テクスチャ・部品GLB）を先に読み終えてから描く
+        const rangeLoader = createRangeAssetLoader();
+        const [weaponModel] = await Promise.all([
+          loadGlbModel(MINIGUN_GLB_MANIFEST.assetUrl),
+          rangeLoader.load(),
+        ]);
+        rangeLoader.dispose();
+        const weaponRenderer = new GlbMinigunRenderer(MINIGUN_GLB_MANIFEST, weaponModel);
+
+        const sim = createInitialSim({
+          mode: 'BURST_100',
+          inputMethod: 'MOUSE_FREE',
+          pcRadPerCount: 0,
+          touchMultiplier: 1,
+          verticalFovDeg: FOV,
+          muted: true,
+          seed: 0,
+          onFinish: () => {},
+        });
+        sim.yawRad = YAW;
+        sim.pitchRad = PITCH;
+        sim.spinRatio = SPIN;
+        sim.barrelSpinRad = 0.7;
+        sim.heatRatio = HEAT;
+        sim.muzzleFlashRatio = FLASH;
+        sim.recoilKickOffsetY = 0;
+
+        function Capture() {
+          const simRef = useRef(sim);
+          return createElement(
+            'div',
+            null,
+            createElement(
+              'div',
+              { className: 'ogp-stage', style: stageStyle },
+              createElement(RangeCanvas, {
+                simRef,
+                verticalFovDeg: FOV,
+                weaponRenderer,
+                variant: 'background',
+              }),
+            ),
+            createElement('div', { className: 'ogp-scrim', style: { position: 'fixed' } }),
+            createElement(
+              'div',
+              { className: 'ogp-copy', style: { position: 'fixed' } },
+              createElement('div', { className: 'ogp-title' }, 'ミニガン反動制御'),
+              createElement('div', { className: 'ogp-sub1' }, '反動を打ち消して的中央を狙え'),
+              createElement('div', { className: 'ogp-sub2' }, '100発 / 15秒 スコアアタック'),
+            ),
+          );
+        }
+
+        createRoot(document.getElementById('root')).render(createElement(Capture));
+
+        // RangeCanvas の背景バリアントは初回描画・アセット読込完了時に描く。
+        // 念のためフォント確定後にリサイズイベントで再描画してから撮影可能にする。
+        await document.fonts.ready;
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        window.dispatchEvent(new Event('resize'));
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        window.__OGP_READY__ = true;
+      }
+
+      main().catch((error) => {
+        window.__OGP_ERROR__ = String(error && error.stack ? error.stack : error);
+        console.error(error);
+      });
+    </script>
+  </body>
+</html>
