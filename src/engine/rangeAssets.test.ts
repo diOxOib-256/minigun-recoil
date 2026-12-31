@@ -8,9 +8,11 @@ import {
 import type { RangeTextureImage } from './rangeAssets.ts';
 import {
   collectRangeModelTriangles,
+  createGlbRasterBuffer,
   GLB_NEAR_CLIP_DEPTH,
   isFacingCamera,
   projectRangeModel,
+  rasterizeGlbTriangles,
   shadeGlbTriangleColor,
   transformGlbTriangleToWorld,
 } from './rangeModelRenderer.ts';
@@ -23,7 +25,7 @@ import {
   sanitizeSubdivisions,
   screenTriangleArea2,
 } from './rangeTextureProjector.ts';
-import { createCamera3D } from './camera3d.ts';
+import { createCamera3D, projectPoint } from './camera3d.ts';
 import type { Vec3 } from './camera3d.ts';
 import type { GlbTriangle, ParsedGlbModel } from './glbLoader.ts';
 
@@ -60,15 +62,51 @@ function tri(
   b: Vec3,
   c: Vec3,
   color: [number, number, number] = [120, 130, 140],
+  normalOverride?: Vec3,
 ): GlbTriangle {
+  // 格納法線は巻き方向から導く（実 GLB と同じ整合）。食い違いケースは
+  // normalOverride で明示する。
+  const ux = b.x - a.x;
+  const uy = b.y - a.y;
+  const uz = b.z - a.z;
+  const vx = c.x - a.x;
+  const vy = c.y - a.y;
+  const vz = c.z - a.z;
+  let nx = uy * vz - uz * vy;
+  let ny = uz * vx - ux * vz;
+  let nz = ux * vy - uy * vx;
+  const len = Math.hypot(nx, ny, nz) || 1;
+  nx /= len;
+  ny /= len;
+  nz /= len;
+  if (normalOverride) {
+    nx = normalOverride.x;
+    ny = normalOverride.y;
+    nz = normalOverride.z;
+  }
   return {
     ax: a.x, ay: a.y, az: a.z,
     bx: b.x, by: b.y, bz: b.z,
     cx: c.x, cy: c.y, cz: c.z,
-    nx: 0, ny: 0, nz: -1,
+    nx, ny, nz,
     r: color[0], g: color[1], b: color[2],
     centerY: (a.y + b.y + c.y) / 3,
   };
+}
+
+/** カメラへ正面を向く四角形（2三角形）をローカル座標で作る */
+function frontQuad(
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+  z: number,
+  color: [number, number, number],
+): GlbTriangle[] {
+  return [
+    tri({ x: x0, y: y0, z }, { x: x0, y: y1, z }, { x: x1, y: y0, z }, color),
+    tri({ x: x0, y: y1, z }, { x: x1, y: y1, z }, { x: x1, y: y0, z }, color),
+  ];
 }
 
 function modelOf(...tris: GlbTriangle[]): ParsedGlbModel {
@@ -206,7 +244,8 @@ describe('部品 GLB の配置契約', () => {
 
     const panels = RANGE_MODEL_PLACEMENTS.filter((p) => p.modelKey === 'ballisticPanel');
     expect(panels).toHaveLength(6);
-    expect(panels.map((p) => p.position.x).sort()).toEqual([-3.38, -3.38, -3.38, 3.38, 3.38, 3.38]);
+    // 壁面（x=±3.5）と面一: パネル半幅 0.14 + 配置 3.36 = 3.5（壁への食い込み防止）
+    expect(panels.map((p) => p.position.x).sort()).toEqual([-3.36, -3.36, -3.36, 3.36, 3.36, 3.36]);
     expect(panels.map((p) => p.position.z).sort((a, b) => a - b)).toEqual([2, 2, 4, 4, 6, 6]);
     expect(panels.every((p) => p.position.y === 0)).toBe(true);
     expect(panels.every((p) => p.layer >= 2 && p.layer <= 3)).toBe(true);
@@ -342,6 +381,89 @@ describe('部品 GLB 射影（カリング・near クリップ・ソート・ラ
     expect(all).toHaveLength(3);
     expect(all.every((t) => t.layer === 3 && t.layer < 6)).toBe(true);
     expect(all.every((t) => t.modelKey === 'ceilingLight')).toBe(true);
+  });
+
+  it('巻き方向と食い違う格納法線がある面は格納法線でカリングする（生成GLBの逆巻き面対策）', () => {
+    const placement = { modelKey: 'targetStand' as const, position: { x: 0, y: 0, z: 4 }, layer: 4 };
+    // 巻き順は背面（幾何法線 +Z）だが格納法線はカメラ側（-Z）を向く面
+    const invertedWinding = tri(
+      { x: -0.5, y: -0.5, z: 0 },
+      { x: 0.5, y: -0.5, z: 0 },
+      { x: -0.5, y: 0.5, z: 0 },
+      [120, 130, 140],
+      { x: 0, y: 0, z: -1 },
+    );
+    expect(projectRangeModel(modelOf(invertedWinding), placement, camera, VIEWPORT)).toHaveLength(1);
+    const world = transformGlbTriangleToWorld(invertedWinding, placement.position);
+    expect(isFacingCamera(world, camera.position)).toBe(true);
+  });
+});
+
+describe('部品 GLB 深度バッファ描画（Painter 平均深度の反転対策）', () => {
+  const placement = { modelKey: 'targetStand' as const, position: { x: 0, y: 0, z: 4 }, layer: 4 };
+  const steel: [number, number, number] = [43, 48, 56];
+  const amber: [number, number, number] = [214, 153, 31];
+  // 的スタンド横桟の長い前面（steel, z=0.06）と、その手前5mmの黄色ハザード板
+  // （amber, z=0.055、右上角）の再現モデル。平均深度ソートでは yaw で順序が反転した。
+  function standCornerModel(amberZ: number): ParsedGlbModel {
+    return modelOf(
+      ...frontQuad(-0.78, 0.78, 2.5, 2.58, 0.06, steel),
+      ...frontQuad(0.66, 0.78, 2.505, 2.575, amberZ, amber),
+    );
+  }
+  function pixelAt(buffer: ReturnType<typeof createGlbRasterBuffer>, x: number, y: number): [number, number, number, number] {
+    const p = (y * buffer.width + x) * 4;
+    return [buffer.data[p], buffer.data[p + 1], buffer.data[p + 2], buffer.data[p + 3]];
+  }
+
+  it('手前の黄色板が細かい yaw 掃引でもずっと勝つ（v0.8.2以前は yaw≧2°で消えた）', () => {
+    const model = standCornerModel(0.055);
+    for (let yawDeg = -20; yawDeg <= 20; yawDeg += 1) {
+      const cam = createCamera3D({ yawRad: (yawDeg * Math.PI) / 180, pitchRad: 0 });
+      const tris = projectRangeModel(model, placement, cam, VIEWPORT);
+      const buffer = createGlbRasterBuffer(VIEWPORT.width, VIEWPORT.height);
+      rasterizeGlbTriangles(buffer, tris);
+      const centre = projectPoint(cam, { x: 0.72, y: 2.54, z: 4.055 }, VIEWPORT)!;
+      const [r, g] = pixelAt(buffer, Math.round(centre.x), Math.round(centre.y));
+      expect(r, `yaw=${yawDeg}`).toBeGreaterThan(100);
+      expect(g, `yaw=${yawDeg}`).toBeGreaterThan(60);
+      expect(r - g, `yaw=${yawDeg}`).toBeGreaterThan(20);
+    }
+  });
+
+  it('黄色板が奥にある場合は鋼板面が勝つ（描画順ではなく深度で決まる）', () => {
+    const model = standCornerModel(0.065);
+    for (const yawDeg of [-15, -5, 0, 5, 15]) {
+      const cam = createCamera3D({ yawRad: (yawDeg * Math.PI) / 180, pitchRad: 0 });
+      const tris = projectRangeModel(model, placement, cam, VIEWPORT);
+      const buffer = createGlbRasterBuffer(VIEWPORT.width, VIEWPORT.height);
+      rasterizeGlbTriangles(buffer, tris);
+      const centre = projectPoint(cam, { x: 0.72, y: 2.54, z: 4.06 }, VIEWPORT)!;
+      const [r, , b] = pixelAt(buffer, Math.round(centre.x), Math.round(centre.y));
+      expect(r, `yaw=${yawDeg}`).toBeLessThan(80);
+      expect(Math.abs(r - b), `yaw=${yawDeg}`).toBeLessThan(25);
+    }
+  });
+
+  it('細かい pitch 掃引でも柱状の重なり面の勝者が入れ替わらない', () => {
+    // 手前の黒い小面（rib 相当）と奥の灰色の大きい面（core 相当）の重なり再現
+    const dark: [number, number, number] = [31, 33, 38];
+    const grey: [number, number, number] = [69, 79, 92];
+    const pillarPlacement = { modelKey: 'ballisticPanel' as const, position: { x: 3.36, y: 0, z: 2 }, layer: 2 };
+    const pillarModel = modelOf(
+      tri({ x: 0.02, y: 0.08, z: 0.02 }, { x: 0.02, y: 3.32, z: 0.02 }, { x: 0.02, y: 0.08, z: -0.2 }, grey, { x: -1, y: 0, z: 0 }),
+      tri({ x: 0.0, y: 1.0, z: -0.05 }, { x: 0.0, y: 1.2, z: -0.05 }, { x: 0.0, y: 1.0, z: 0.05 }, dark, { x: -1, y: 0, z: 0 }),
+    );
+    for (let pitchDeg = -12; pitchDeg <= 12; pitchDeg += 2) {
+      const cam = createCamera3D({ yawRad: 0, pitchRad: (pitchDeg * Math.PI) / 180 });
+      const tris = projectRangeModel(pillarModel, pillarPlacement, cam, VIEWPORT);
+      const buffer = createGlbRasterBuffer(VIEWPORT.width, VIEWPORT.height);
+      rasterizeGlbTriangles(buffer, tris);
+      const centre = projectPoint(cam, { x: 3.36, y: 1.08, z: 2 }, VIEWPORT)!;
+      const [r, g, b] = pixelAt(buffer, Math.round(centre.x), Math.round(centre.y));
+      // 手前の黒い面（rib）が勝ち続ける: 暗く、灰色(core 69,79,92相当)より十分暗い
+      expect(r + g + b, `pitch=${pitchDeg}`).toBeLessThan(160);
+    }
   });
 });
 

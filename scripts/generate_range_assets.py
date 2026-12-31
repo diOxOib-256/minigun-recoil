@@ -463,7 +463,9 @@ def make_disc_z(cx, cy, z0, z1, radius, segments=16):
         x0, y0 = cx + radius * math.cos(a0), cy + radius * math.sin(a0)
         x1, y1 = cx + radius * math.cos(a1), cy + radius * math.sin(a1)
         base = len(verts)
-        verts.extend([(x0, y0, z0), (x0, y0, z1), (x1, y1, z1), (x1, y1, z0)])
+        # Winding must give an outward geometric normal (tangent x +Z = outward);
+        # the previous order was inward and made the disc rim cull inside-out.
+        verts.extend([(x0, y0, z0), (x1, y1, z0), (x1, y1, z1), (x0, y0, z1)])
         norms.extend([(nx, ny, 0.0)] * 4)
         indices.extend([base, base + 1, base + 2, base, base + 2, base + 3])
 

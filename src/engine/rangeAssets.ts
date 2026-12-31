@@ -50,7 +50,9 @@ export interface RangeModelPlacement {
  * 部品 GLB のワールド配置一覧（GLB ローカル座標へこの位置を加算する）。
  * - target_stand: (0, 0, 4.0) — 的盤 z=4.0 の背面・外周。前面を遮らない。
  * - ceiling_light: (0, 3.38, z) z ∈ [2.7, 4.7, 6.5]（現行の入れ子パネル layer 2/3 に対応）
- * - ballistic_panel: (±3.38, 0, z) z ∈ [2.0, 4.0, 6.0]（現行の柱 layer 2 に対応）
+ * - ballistic_panel: (±3.36, 0, z) z ∈ [2.0, 4.0, 6.0]（現行の柱 layer 2 に対応）
+ *   パネル半幅 0.14 が壁面（±3.5）と面一になる配置。±3.38 では外側2cmが
+ *   壁面より奥へ食い込み、壁テクスチャの上をはみ出す滲みになっていた。
  */
 export const RANGE_MODEL_PLACEMENTS: readonly RangeModelPlacement[] = [
   { modelKey: 'targetStand', position: { x: 0, y: 0, z: 4.0 }, layer: 4 },
@@ -61,7 +63,7 @@ export const RANGE_MODEL_PLACEMENTS: readonly RangeModelPlacement[] = [
       layer: 3,
     }),
   ),
-  ...( [-3.38, 3.38] as const ).flatMap((x) =>
+  ...( [-3.36, 3.36] as const ).flatMap((x) =>
     BALLISTIC_PANEL_ZS.map(
       (z): RangeModelPlacement => ({
         modelKey: 'ballisticPanel',
