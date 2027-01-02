@@ -44,7 +44,7 @@ import type {
   RunSummary,
 } from './types/scoreAttack.ts';
 
-export const APP_VERSION = 'v0.8.6';
+export const APP_VERSION = 'v0.8.7';
 
 type Phase = 'title' | 'playing' | 'result';
 
@@ -566,9 +566,11 @@ export default function App({ weaponRenderer }: AppProps) {
               </button>
             </div>
         <section aria-label="設定項目" className="flex w-full flex-col gap-2">
-          <SettingsRow label="入力方式">
+          {/* 入力方式は3ボタンが1行に収まるよう、ラベルを上に置くフル幅のセグメント表示にする */}
+          <div className="flex min-w-0 flex-col gap-1.5 text-sm text-slate-300">
+            <span className="whitespace-nowrap">入力方式</span>
             <div
-              className="metal-inset flex min-w-0 flex-wrap gap-1 px-1.5 py-1.5"
+              className="metal-inset grid min-w-0 grid-cols-3 gap-1 px-1.5 py-1.5"
               role="group"
               aria-label="入力方式"
             >
@@ -580,7 +582,7 @@ export default function App({ weaponRenderer }: AppProps) {
                   onClick={() => {
                     setInputMethod(option.value);
                   }}
-                  className={`min-h-11 whitespace-nowrap rounded-md px-2.5 py-2 text-[13px] ${
+                  className={`min-h-11 min-w-0 whitespace-nowrap rounded-md px-2 py-2 text-[13px] ${
                     inputMethod === option.value
                       ? 'metal-btn metal-btn--selected font-bold'
                       : 'metal-btn text-slate-100'
@@ -590,7 +592,7 @@ export default function App({ weaponRenderer }: AppProps) {
                 </button>
               ))}
             </div>
-          </SettingsRow>
+          </div>
 
           {isTouch ? (
             <SettingsRow label="スマホ感度">
