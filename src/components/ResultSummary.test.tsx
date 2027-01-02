@@ -29,6 +29,8 @@ describe('ResultSummary', () => {
     );
     expect(container.querySelectorAll('canvas[aria-label="射撃場"]')).toHaveLength(1);
     expect(container.querySelector('.metal-panel')).not.toBeNull();
+    const main = container.querySelector('main');
+    expect(main).toHaveClass('h-full', 'overflow-y-auto');
   });
 
   it('累計スコアを小数第3位で表示し、統計とSVG着弾点を表示する', () => {

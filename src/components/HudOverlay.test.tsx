@@ -119,4 +119,29 @@ describe('HudOverlay', () => {
     renderHud({ hasTriggered: false, inputMethod: 'MOUSE_FREE' });
     expect(screen.getByText('クリックで発射')).toBeInTheDocument();
   });
+
+  it('タッチ入力の発射中は Escでリトライ を表示せず、中断無効時はリトライ案内ラベルを持つ', () => {
+    const { unmount } = render(
+      <HudOverlay
+        mode="BURST_100"
+        inputMethod="TOUCH_DRAG"
+        totalScore={0}
+        lastScore={null}
+        remainingShots={80}
+        remainingSeconds={15}
+        heatRatio={0.2}
+        hasTriggered
+        shootingLocked
+        onBack={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText('Escでリトライ')).not.toBeInTheDocument();
+    unmount();
+
+    renderHud({ invalidated: true });
+    expect(
+      screen.getByLabelText('中断のため無効。リトライで最初から'),
+    ).toBeInTheDocument();
+  });
 });

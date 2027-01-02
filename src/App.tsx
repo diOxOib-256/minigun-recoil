@@ -44,7 +44,7 @@ import type {
   RunSummary,
 } from './types/scoreAttack.ts';
 
-export const APP_VERSION = 'v0.8.5';
+export const APP_VERSION = 'v0.8.6';
 
 type Phase = 'title' | 'playing' | 'result';
 
@@ -165,7 +165,7 @@ export interface AppProps {
 }
 
 const numberInputClass =
-  'metal-input w-20 rounded-md px-2 py-1 text-sm tabular-nums text-slate-100';
+  'metal-input min-h-11 w-20 rounded-md px-2.5 py-2 text-sm tabular-nums text-slate-100';
 
 /** 設定ダイアログの1行: 左=固定幅の項目名、右=コントロール（全グループ共通で整列） */
 function SettingsRow({
@@ -473,7 +473,7 @@ export default function App({ weaponRenderer }: AppProps) {
   const currentGameSensitivity = settings.gameSensitivities[settings.gameId];
 
   return (
-    <main className="relative flex h-full flex-col items-center overflow-x-hidden overflow-y-auto bg-[#0a0f1a] px-4 py-6 text-slate-100">
+    <main className="relative flex h-full flex-col items-center overflow-x-hidden overflow-y-auto touch-pan-y bg-[#0a0f1a] px-4 py-6 text-slate-100">
       <RangeBackground verticalFovDeg={settings.verticalFovDeg} />
       <div className="relative z-10 flex w-full flex-col items-center gap-3">
         <p className="range-title-shadow relative text-xs tracking-widest text-amber-400">{APP_VERSION}</p>
@@ -495,7 +495,7 @@ export default function App({ weaponRenderer }: AppProps) {
               onClick={() => {
                 setMode(option.value);
               }}
-              className={`rounded-md px-4 py-2 text-sm ${
+              className={`min-h-11 rounded-md px-4 py-2 text-sm ${
                 mode === option.value
                   ? 'metal-btn metal-btn--selected font-bold'
                   : 'metal-btn text-slate-100'
@@ -509,7 +509,7 @@ export default function App({ weaponRenderer }: AppProps) {
         <button
           type="button"
           ref={settingsButtonRef}
-          className="metal-btn w-full rounded-md px-4 py-2 text-sm text-slate-100"
+          className="metal-btn min-h-11 w-full rounded-md px-4 py-2 text-sm text-slate-100"
           aria-haspopup="dialog"
           aria-expanded={isSettingsOpen}
           aria-controls="settings-dialog"
@@ -548,7 +548,7 @@ export default function App({ weaponRenderer }: AppProps) {
             role="dialog"
             aria-modal="true"
             aria-label="設定"
-            className="metal-panel flex max-h-[calc(100dvh-2rem)] w-full max-w-sm flex-col gap-3 overflow-y-auto px-4 py-4"
+            className="metal-panel flex max-h-[calc(100dvh-2rem)] w-full max-w-sm flex-col gap-3 overflow-y-auto touch-pan-y px-4 py-4"
             onClick={(event) => {
               event.stopPropagation();
             }}
@@ -558,14 +558,14 @@ export default function App({ weaponRenderer }: AppProps) {
               <button
                 type="button"
                 ref={settingsCloseRef}
-                className="metal-btn rounded-md px-3 py-1 text-sm text-slate-100"
+                className="metal-btn min-h-11 rounded-md px-3.5 py-2 text-sm text-slate-100"
                 aria-label="設定を閉じる"
                 onClick={closeSettings}
               >
                 閉じる
               </button>
             </div>
-        <section aria-label="設定項目" className="flex w-full flex-col gap-2.5">
+        <section aria-label="設定項目" className="flex w-full flex-col gap-2">
           <SettingsRow label="入力方式">
             <div
               className="metal-inset flex min-w-0 flex-wrap gap-1 px-1.5 py-1.5"
@@ -580,7 +580,7 @@ export default function App({ weaponRenderer }: AppProps) {
                   onClick={() => {
                     setInputMethod(option.value);
                   }}
-                  className={`whitespace-nowrap rounded-md px-2 py-1.5 text-[13px] ${
+                  className={`min-h-11 whitespace-nowrap rounded-md px-2.5 py-2 text-[13px] ${
                     inputMethod === option.value
                       ? 'metal-btn metal-btn--selected font-bold'
                       : 'metal-btn text-slate-100'
@@ -628,7 +628,7 @@ export default function App({ weaponRenderer }: AppProps) {
                   onClick={() => {
                     handlePcModeChange('CM360');
                   }}
-                  className={`rounded-md px-3 py-1 text-sm ${
+                  className={`min-h-11 rounded-md px-3 py-2 text-sm ${
                     settings.pcMode === 'CM360'
                       ? 'metal-btn metal-btn--selected font-bold'
                       : 'metal-btn text-slate-100'
@@ -642,7 +642,7 @@ export default function App({ weaponRenderer }: AppProps) {
                   onClick={() => {
                     handlePcModeChange('GAME');
                   }}
-                  className={`rounded-md px-3 py-1 text-sm ${
+                  className={`min-h-11 rounded-md px-3 py-2 text-sm ${
                     settings.pcMode === 'GAME'
                       ? 'metal-btn metal-btn--selected font-bold'
                       : 'metal-btn text-slate-100'
@@ -686,7 +686,7 @@ export default function App({ weaponRenderer }: AppProps) {
                 <>
                   <SettingsRow label="ゲーム">
                     <select
-                      className="metal-input w-full max-w-full min-w-0 rounded-md px-2 py-1 text-sm text-slate-100"
+                      className="metal-input min-h-11 w-full max-w-full min-w-0 rounded-md px-2.5 py-2 text-sm text-slate-100"
                       aria-label="ゲーム"
                       value={settings.gameId}
                       onChange={(event) => {
@@ -749,7 +749,7 @@ export default function App({ weaponRenderer }: AppProps) {
           <SettingsRow label="音ON・OFF">
             <button
               type="button"
-              className={`w-fit rounded-md px-3 py-1 text-sm ${
+              className={`min-h-11 w-fit rounded-md px-3.5 py-2 text-sm ${
                 audioSettings.muted
                   ? 'metal-btn metal-btn--selected font-bold'
                   : 'metal-btn text-slate-100'

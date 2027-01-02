@@ -88,7 +88,7 @@ export default function HudOverlay({
         <div className="pointer-events-auto mt-1.5 flex items-center justify-center gap-2">
           <button
             type="button"
-            className="metal-btn min-h-9 rounded-md px-3 py-1.5 text-xs"
+            className="metal-btn min-h-11 min-w-11 rounded-md px-3.5 py-2 text-xs"
             aria-label="戻る"
             onClick={onBack}
             onPointerDown={stopPropagation}
@@ -97,7 +97,7 @@ export default function HudOverlay({
           </button>
           <button
             type="button"
-            className="metal-btn min-h-9 rounded-md px-3 py-1.5 text-xs"
+            className="metal-btn min-h-11 min-w-11 rounded-md px-3.5 py-2 text-xs"
             aria-label="リトライ"
             onClick={onRetry}
             onPointerDown={stopPropagation}
@@ -109,11 +109,11 @@ export default function HudOverlay({
         {invalidated ? (
           <span
             className="metal-inset mt-1.5 rounded-md px-2 py-0.5 text-xs text-red-300"
-            aria-label="中断のため無効。リセットで最初から"
+            aria-label="中断のため無効。リトライで最初から"
           >
             中断のため無効
           </span>
-        ) : shootingLocked ? (
+        ) : shootingLocked && !isTouch ? (
           <span
             className="metal-inset mt-1.5 rounded-md px-2 py-0.5 text-xs text-amber-300"
             aria-label="Escでリトライ"
@@ -138,7 +138,7 @@ export default function HudOverlay({
       {/* 下部左右: 残弾/残時間（左下）とヒート（右下）。中央のミニガン本体は避ける */}
       <div className="absolute inset-x-0 bottom-0 px-2 pb-2 sm:px-4 sm:pb-3">
         <div className="flex items-end justify-between gap-2">
-          <div className="metal-panel flex w-[8.5rem] items-center gap-2 px-2 py-1.5 min-[400px]:w-36 sm:w-52">
+          <div className="metal-panel flex w-36 items-center gap-1.5 px-2 py-1.5 sm:w-52 sm:gap-2">
             <span className="shrink-0 text-[10px] text-slate-400">
               {isBurst ? '残弾' : '残時間'}
             </span>
@@ -168,7 +168,7 @@ export default function HudOverlay({
             </span>
           </div>
 
-          <div className="metal-panel flex w-[8.5rem] items-center gap-2 px-2 py-1.5 min-[400px]:w-36 sm:w-52">
+          <div className="metal-panel flex w-36 items-center gap-1.5 px-2 py-1.5 sm:w-52 sm:gap-2">
             <span className="shrink-0 text-[10px] text-slate-400">ヒート</span>
             <div
               className="metal-inset h-3 min-w-0 flex-1 overflow-hidden rounded-full p-[1px]"

@@ -228,7 +228,7 @@ canvas {
 .metal-slider {
   -webkit-appearance: none;
   appearance: none;
-  height: 24px;
+  height: 44px;
   background: transparent;
   cursor: pointer;
 }

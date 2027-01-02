@@ -58,9 +58,9 @@ export default function ResultSummary({
       : null;
 
   return (
-    <main className="relative flex min-h-full flex-col items-center justify-center overflow-x-hidden bg-[#0a0f1a] px-4 py-6 text-slate-100">
+    <main className="relative flex h-full flex-col items-center overflow-x-hidden overflow-y-auto touch-pan-y bg-[#0a0f1a] px-4 py-6 text-slate-100">
       <RangeBackground verticalFovDeg={verticalFovDeg} />
-      <div className="relative z-10 flex w-full max-w-md flex-col items-center gap-4">
+      <div className="relative z-10 my-auto flex w-full max-w-md flex-col items-center gap-4">
         <div className="metal-panel flex w-full flex-col items-center gap-4 px-4 py-4">
         <div className="relative flex flex-col items-center gap-1">
           <div className="flex flex-wrap items-center justify-center gap-2">
@@ -189,7 +189,7 @@ export default function ResultSummary({
         <div className="flex flex-wrap items-center justify-center gap-2">
           <button
             type="button"
-            className="metal-btn metal-btn--primary rounded-md px-4 py-2 text-sm font-bold"
+            className="metal-btn metal-btn--primary inline-flex min-h-11 items-center justify-center rounded-md px-4 py-2 text-sm font-bold"
             onClick={onRetry}
           >
             リトライ
@@ -199,14 +199,14 @@ export default function ResultSummary({
               href={xShareUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="metal-btn rounded-md px-4 py-2 text-sm text-slate-100"
+              className="metal-btn inline-flex min-h-11 items-center justify-center rounded-md px-4 py-2 text-sm text-slate-100"
             >
               Xで共有
             </a>
           ) : null}
           <button
             type="button"
-            className="metal-btn rounded-md px-4 py-2 text-sm text-slate-100"
+            className="metal-btn inline-flex min-h-11 items-center justify-center rounded-md px-4 py-2 text-sm text-slate-100"
             onClick={onTitle}
           >
             タイトル
